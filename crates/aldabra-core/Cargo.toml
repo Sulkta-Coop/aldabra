@@ -33,6 +33,7 @@ pallas-txbuilder = { workspace = true }
 pallas-wallet = { workspace = true }
 pallas-traverse = { workspace = true }
 bip39 = { workspace = true }
+bech32 = "0.9"
 ed25519-bip32 = { workspace = true }
 cryptoxide = { workspace = true }
 zeroize = { workspace = true }

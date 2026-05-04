@@ -60,6 +60,14 @@ pub struct PaymentKey {
 }
 
 impl PaymentKey {
+    /// Crate-internal — wrap an existing XPrv as a PaymentKey. Used
+    /// by the stake module to reuse the witness-append path with a
+    /// stake XPrv (the body-hash ed25519 signing logic is the same
+    /// regardless of CIP-1852 chain index).
+    pub(crate) fn from_xprv(xprv: XPrv) -> Self {
+        Self { xprv }
+    }
+
     /// Blake2b-224 hash of the 32-byte raw public key — the canonical
     /// payment-key hash that goes into a Shelley base address's
     /// payment part.
@@ -86,6 +94,26 @@ impl StakeKey {
     /// delegation part of a Shelley base address.
     pub fn public_key_hash(&self) -> Hash<28> {
         Hasher::<224>::hash(self.xprv.public().public_key_bytes())
+    }
+
+    /// Reward / stake address (`stake1...` or `stake_test1...`)
+    /// bech32-encoded. This is the address you point at a stake pool
+    /// when delegating.
+    pub fn stake_address(
+        &self,
+        network: crate::Network,
+    ) -> Result<String, crate::WalletError> {
+        use pallas_addresses::{StakeAddress, StakePayload};
+        let payload = StakePayload::Stake(self.public_key_hash());
+        let addr = StakeAddress::new(network.to_pallas(), payload);
+        addr.to_bech32()
+            .map_err(|e| crate::WalletError::Address(e.to_string()))
+    }
+
+    /// Borrow the underlying XPrv for signing — used by the cert /
+    /// delegation flow.
+    pub(crate) fn xprv(&self) -> &ed25519_bip32::XPrv {
+        &self.xprv
     }
 }
 
@@ -171,5 +199,29 @@ mod tests {
         // Same account but chain index 0 vs 2 — must produce
         // different key hashes.
         assert_ne!(payment.public_key_hash(), stake.public_key_hash());
+    }
+
+    #[test]
+    fn stake_address_round_trips_through_pallas() {
+        let root = root_from_canonical();
+        let stake = derive_stake_key(&root, 0);
+        let mainnet_addr = stake.stake_address(crate::Network::Mainnet).unwrap();
+        assert!(
+            mainnet_addr.starts_with("stake1"),
+            "expected stake1... got {mainnet_addr}"
+        );
+        let testnet_addr = stake.stake_address(crate::Network::Preprod).unwrap();
+        assert!(
+            testnet_addr.starts_with("stake_test1"),
+            "expected stake_test1... got {testnet_addr}"
+        );
+        // Round-trip via pallas-addresses.
+        let parsed = pallas_addresses::Address::from_bech32(&mainnet_addr).unwrap();
+        match parsed {
+            pallas_addresses::Address::Stake(s) => {
+                assert_eq!(s.network(), pallas_addresses::Network::Mainnet);
+            }
+            other => panic!("expected Stake address, got {other:?}"),
+        }
     }
 }

@@ -81,6 +81,7 @@ async fn run() -> Result<()> {
     )?;
     let payment_key =
         aldabra_core::derive_payment_key(&root, cfg.account, cfg.index);
+    let stake_key = aldabra_core::derive_stake_key(&root, cfg.account);
     tracing::info!(%address, "derived base address");
 
     if bootstrap_only {
@@ -95,6 +96,7 @@ async fn run() -> Result<()> {
         address,
         cfg.koios_base,
         payment_key,
+        stake_key,
         cfg.max_send_lovelace,
     );
     let server = service
