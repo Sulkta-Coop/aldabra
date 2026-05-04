@@ -221,6 +221,7 @@ const WITNESS_OVERHEAD_BYTES: u64 = 128;
 /// final BuiltTransaction + summary. Mint version of
 /// `tx::prepare_payment`. Adds: mint-asset entry, native-script
 /// witness, disclosed signer.
+#[allow(clippy::too_many_arguments)]
 fn prepare_mint(
     network: Network,
     available_utxos: &[InputUtxo],
@@ -231,6 +232,7 @@ fn prepare_mint(
     asset_name_hex: &str,
     mint_quantity: i64,
     payment_pkh: Hash<28>,
+    aux_data_cbor: Option<&[u8]>,
     params: &ProtocolParams,
 ) -> Result<(BuiltTransaction, PaymentSummary), WalletError> {
     let dest_addr = parse_address(dest_address_bech32)?;
@@ -327,6 +329,7 @@ fn prepare_mint(
         mint_quantity,
         &script_cbor,
         payment_pkh,
+        aux_data_cbor,
     )?;
     let unsigned = staging1
         .build_conway_raw()
@@ -371,6 +374,7 @@ fn prepare_mint(
         mint_quantity,
         &script_cbor,
         payment_pkh,
+        aux_data_cbor,
     )?;
     let built = staging2
         .build_conway_raw()
@@ -427,6 +431,7 @@ fn build_mint_staging(
     mint_quantity: i64,
     script_cbor: &[u8],
     payment_pkh: Hash<28>,
+    aux_data_cbor: Option<&[u8]>,
 ) -> Result<StagingTransaction, WalletError> {
     let mut staging = StagingTransaction::new();
     for u in inputs {
@@ -489,10 +494,14 @@ fn build_mint_staging(
         .fee(fee)
         .network_id(network_id);
 
+    if let Some(aux) = aux_data_cbor {
+        staging = staging.auxiliary_data(aux.to_vec());
+    }
+
     Ok(staging)
 }
 
-/// Build + sign a mint TX.
+/// Build + sign a mint TX (no metadata).
 ///
 /// `mint_quantity > 0` mints, `mint_quantity < 0` burns. Burning
 /// requires the wallet's UTXOs hold ≥ |quantity| of the asset.
@@ -513,8 +522,56 @@ pub fn build_signed_mint(
     mint_quantity: i64,
     params: &ProtocolParams,
 ) -> Result<Vec<u8>, WalletError> {
+    build_signed_mint_with_metadata(
+        payment_key,
+        network,
+        available_utxos,
+        change_address_bech32,
+        dest_address_bech32,
+        dest_lovelace,
+        policy,
+        asset_name_hex,
+        mint_quantity,
+        None,
+        params,
+    )
+}
+
+/// Build + sign a mint TX with optional CIP-25 metadata.
+///
+/// If `cip25_metadata` is `Some(json_value)`, the JSON object's
+/// fields become the asset's CIP-25 v2 attributes (`name`, `image`,
+/// `description`, etc.) and ride along in the tx's auxiliary data.
+/// Wallets and explorers will then show the asset with its name +
+/// image instead of as `<asset1xyz...>`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_signed_mint_with_metadata(
+    payment_key: &PaymentKey,
+    network: Network,
+    available_utxos: &[InputUtxo],
+    change_address_bech32: &str,
+    dest_address_bech32: &str,
+    dest_lovelace: u64,
+    policy: &PolicySpec,
+    asset_name_hex: &str,
+    mint_quantity: i64,
+    cip25_metadata: Option<&serde_json::Value>,
+    params: &ProtocolParams,
+) -> Result<Vec<u8>, WalletError> {
     let private = payment_key_to_private(payment_key)?;
     let payment_pkh = payment_key.public_key_hash();
+    let aux_bytes = match cip25_metadata {
+        Some(meta) => {
+            let policy_id = policy.policy_id()?;
+            let pol_hex = hash_to_hex(&policy_id);
+            Some(crate::metadata::build_cip25_aux_data(
+                &pol_hex,
+                asset_name_hex,
+                meta,
+            )?)
+        }
+        None => None,
+    };
     let (built, _summary) = prepare_mint(
         network,
         available_utxos,
@@ -525,6 +582,7 @@ pub fn build_signed_mint(
         asset_name_hex,
         mint_quantity,
         payment_pkh,
+        aux_bytes.as_deref(),
         params,
     )?;
     let signed = built
@@ -546,9 +604,22 @@ pub fn build_unsigned_mint(
     policy: &PolicySpec,
     asset_name_hex: &str,
     mint_quantity: i64,
+    cip25_metadata: Option<&serde_json::Value>,
     params: &ProtocolParams,
 ) -> Result<UnsignedPayment, WalletError> {
     let payment_pkh = parse_pkh(payment_pkh_hex)?;
+    let aux_bytes = match cip25_metadata {
+        Some(meta) => {
+            let policy_id = policy.policy_id()?;
+            let pol_hex = hash_to_hex(&policy_id);
+            Some(crate::metadata::build_cip25_aux_data(
+                &pol_hex,
+                asset_name_hex,
+                meta,
+            )?)
+        }
+        None => None,
+    };
     let (built, summary) = prepare_mint(
         network,
         available_utxos,
@@ -559,6 +630,7 @@ pub fn build_unsigned_mint(
         asset_name_hex,
         mint_quantity,
         payment_pkh,
+        aux_bytes.as_deref(),
         params,
     )?;
     let mut cbor_hex = String::with_capacity(built.tx_bytes.0.len() * 2);
@@ -721,5 +793,52 @@ mod tests {
     fn parse_pkh_validates_length() {
         assert!(parse_pkh("ab").is_err());
         assert!(parse_pkh(&"ee".repeat(28)).is_ok());
+    }
+
+    #[test]
+    fn build_signed_mint_with_metadata_produces_aux_hash() {
+        use pallas_primitives::Fragment;
+        let payment = payment_from_canonical();
+        let change = change_address(Network::Preprod);
+        let policy = PolicySpec::single_sig(&payment);
+        let utxos = vec![InputUtxo {
+            tx_hash_hex: "deadbeef".repeat(8),
+            output_index: 0,
+            lovelace: 100_000_000,
+            assets: Default::default(),
+        }];
+        let metadata = serde_json::json!({
+            "name": "ALDABRA_TEST",
+            "image": "ipfs://QmTestHashGoesHere",
+            "description": "Sulkta test mint",
+        });
+        let cbor = build_signed_mint_with_metadata(
+            &payment,
+            Network::Preprod,
+            &utxos,
+            &change,
+            &to_address_preprod(),
+            2_000_000,
+            &policy,
+            "414c44414252415f54455354", // "ALDABRA_TEST"
+            1,
+            Some(&metadata),
+            &ProtocolParams::default(),
+        )
+        .expect("metadata mint builds + signs");
+
+        // Decode the resulting tx and confirm:
+        // 1. aux_data is present
+        // 2. body.auxiliary_data_hash is populated
+        let tx = pallas_primitives::conway::Tx::decode_fragment(&cbor)
+            .expect("decode signed mint cbor");
+        assert!(
+            tx.transaction_body.auxiliary_data_hash.is_some(),
+            "aux_data_hash must be set when metadata is attached"
+        );
+        match tx.auxiliary_data {
+            pallas_codec::utils::Nullable::Some(_) => {}
+            other => panic!("expected aux data, got {other:?}"),
+        }
     }
 }

@@ -36,10 +36,12 @@ use thiserror::Error;
 use zeroize::ZeroizeOnDrop;
 
 pub mod derive;
+pub mod metadata;
 pub mod mint;
 pub mod tx;
 pub use derive::{derive_payment_key, derive_stake_key, PaymentKey, StakeKey};
-pub use mint::{build_signed_mint, build_unsigned_mint, PolicySpec};
+pub use metadata::{build_cip25_aux_data, CIP25_LABEL};
+pub use mint::{build_signed_mint, build_signed_mint_with_metadata, build_unsigned_mint, PolicySpec};
 pub use tx::{
     build_signed_payment, build_signed_payment_with_assets, build_unsigned_payment,
     build_unsigned_payment_with_assets, hex_decode, AssetSpec, InputUtxo, PaymentSummary,
