@@ -79,6 +79,8 @@ async fn run() -> Result<()> {
         cfg.account,
         cfg.index,
     )?;
+    let payment_key =
+        aldabra_core::derive_payment_key(&root, cfg.account, cfg.index);
     tracing::info!(%address, "derived base address");
 
     if bootstrap_only {
@@ -88,7 +90,13 @@ async fn run() -> Result<()> {
 
     // Hand off to the MCP server. From this point on stdin/stdout
     // belong to the JSON-RPC transport — no more eprintln-prompting.
-    let service = WalletService::new(cfg.network, address, cfg.koios_base);
+    let service = WalletService::new(
+        cfg.network,
+        address,
+        cfg.koios_base,
+        payment_key,
+        cfg.max_send_lovelace,
+    );
     let server = service
         .serve(stdio())
         .await

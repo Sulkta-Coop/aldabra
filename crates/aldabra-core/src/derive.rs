@@ -66,6 +66,13 @@ impl PaymentKey {
     pub fn public_key_hash(&self) -> Hash<28> {
         Hasher::<224>::hash(self.xprv.public().public_key_bytes())
     }
+
+    /// Borrow the underlying XPrv. Crate-internal — used by the `tx`
+    /// module to drive `pallas-wallet::PrivateKey::Extended` for
+    /// signing.
+    pub(crate) fn xprv(&self) -> &ed25519_bip32::XPrv {
+        &self.xprv
+    }
 }
 
 /// A stake key derived at `m/1852'/1815'/account'/2/0`. Same memory

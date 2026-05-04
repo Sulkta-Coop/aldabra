@@ -23,6 +23,11 @@ pub struct Config {
     pub account: u32,
     pub index: u32,
     pub data_dir: PathBuf,
+    /// Hard cap on outbound `wallet.send` lovelace. Tools must
+    /// reject sends above this unless the caller passes `force=true`.
+    /// Default 100 ADA (100_000_000 lovelace). Override via TOML or
+    /// `ALDABRA_MAX_SEND_LOVELACE`.
+    pub max_send_lovelace: u64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -35,6 +40,8 @@ struct FileConfig {
     account: Option<u32>,
     #[serde(default)]
     index: Option<u32>,
+    #[serde(default)]
+    max_send_lovelace: Option<u64>,
 }
 
 fn parse_network(s: &str) -> Result<Network, ConfigError> {
@@ -134,12 +141,21 @@ impl Config {
             Err(_) => file_cfg.index.unwrap_or(0),
         };
 
+        let max_send_lovelace = match std::env::var("ALDABRA_MAX_SEND_LOVELACE") {
+            Ok(s) => s.parse::<u64>().map_err(|_| ConfigError::EnvParse {
+                var: "ALDABRA_MAX_SEND_LOVELACE",
+                value: s,
+            })?,
+            Err(_) => file_cfg.max_send_lovelace.unwrap_or(100_000_000),
+        };
+
         Ok(Self {
             network,
             koios_base,
             account,
             index,
             data_dir,
+            max_send_lovelace,
         })
     }
 }

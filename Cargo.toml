@@ -39,6 +39,7 @@ pallas-codec = "0.32"
 pallas-crypto = "0.32"
 pallas-addresses = "0.32"
 pallas-txbuilder = "0.32"
+pallas-wallet = "0.32"
 pallas-network = "0.32"
 
 # Mnemonic + key derivation.

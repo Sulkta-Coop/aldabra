@@ -55,11 +55,39 @@ pub struct Balance {
     pub assets: std::collections::BTreeMap<String, u64>,
 }
 
+/// Confirmation status of a submitted transaction.
+///
+/// `NotFound` covers two cases the chain backend can't easily
+/// distinguish: the tx is in some mempool but not yet indexed by
+/// Koios, or it was never submitted / was rejected. Treat
+/// `NotFound` as "keep polling" up to a reasonable timeout, after
+/// which give up.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum TxStatus {
+    /// Confirmed on-chain. `block_height` and `epoch` are populated
+    /// when Koios returns them.
+    Confirmed {
+        block_height: Option<u64>,
+        epoch: Option<u64>,
+    },
+    /// Not (yet) seen by the chain backend.
+    NotFound,
+}
+
 #[async_trait::async_trait]
 pub trait ChainBackend: Send + Sync {
+    /// All UTXOs at the given address.
     async fn get_utxos(&self, address: &str) -> Result<Vec<Utxo>, ChainError>;
+
+    /// Aggregated ADA + native-asset balance at the address.
     async fn get_balance(&self, address: &str) -> Result<Balance, ChainError>;
-    // Phase 2:
-    // async fn submit_tx(&self, raw_tx_cbor: &[u8]) -> Result<String, ChainError>;
-    // async fn tx_status(&self, tx_hash: &str) -> Result<TxStatus, ChainError>;
+
+    /// Submit a signed transaction. `raw_tx_cbor` is the binary CBOR
+    /// payload of the signed tx; on success returns the tx hash as
+    /// a hex string.
+    async fn submit_tx(&self, raw_tx_cbor: &[u8]) -> Result<String, ChainError>;
+
+    /// Poll the chain backend for a tx's current confirmation status.
+    async fn tx_status(&self, tx_hash: &str) -> Result<TxStatus, ChainError>;
 }

@@ -36,7 +36,9 @@ use thiserror::Error;
 use zeroize::ZeroizeOnDrop;
 
 pub mod derive;
+pub mod tx;
 pub use derive::{derive_payment_key, derive_stake_key, PaymentKey, StakeKey};
+pub use tx::{build_signed_payment, InputUtxo, ProtocolParams};
 
 #[derive(Debug, Error)]
 pub enum WalletError {

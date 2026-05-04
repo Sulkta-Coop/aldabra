@@ -25,7 +25,7 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use crate::{Balance, ChainBackend, ChainError, Utxo};
+use crate::{Balance, ChainBackend, ChainError, TxStatus, Utxo};
 
 /// Default timeout for a single Koios HTTP call. 10 s covers the
 /// public mainnet endpoint's worst case.
@@ -62,6 +62,22 @@ struct KoiosAddressInfo {
     balance: String,
     #[serde(default)]
     utxo_set: Vec<KoiosUtxo>,
+}
+
+#[derive(Serialize)]
+struct TxHashesBody<'a> {
+    #[serde(rename = "_tx_hashes")]
+    tx_hashes: Vec<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct KoiosTxInfo {
+    #[allow(dead_code)]
+    tx_hash: String,
+    #[serde(default)]
+    block_height: Option<u64>,
+    #[serde(default)]
+    epoch_no: Option<u64>,
 }
 
 pub struct KoiosClient {
@@ -169,6 +185,40 @@ impl ChainBackend for KoiosClient {
             }
         }
         Ok(Balance { lovelace, assets })
+    }
+
+    async fn submit_tx(&self, raw_tx_cbor: &[u8]) -> Result<String, ChainError> {
+        // /submittx is special: body is raw CBOR bytes, not JSON.
+        // Returns the tx hash as plain text on success.
+        let response = self
+            .http
+            .post(self.url("submittx"))
+            .header(reqwest::header::CONTENT_TYPE, "application/cbor")
+            .body(raw_tx_cbor.to_vec())
+            .send()
+            .await
+            .map_err(|e| ChainError::Network(e.to_string()))?
+            .error_for_status()
+            .map_err(|e| ChainError::Network(e.to_string()))?;
+        let body = response
+            .text()
+            .await
+            .map_err(|e| ChainError::Decode(e.to_string()))?;
+        // Koios returns the tx hash as a quoted JSON string. Strip the
+        // surrounding quotes if present.
+        Ok(body.trim().trim_matches('"').to_string())
+    }
+
+    async fn tx_status(&self, tx_hash: &str) -> Result<TxStatus, ChainError> {
+        let body = TxHashesBody { tx_hashes: vec![tx_hash] };
+        let raw: Vec<KoiosTxInfo> = self.post_json("tx_info", &body).await?;
+        match raw.into_iter().next() {
+            Some(info) => Ok(TxStatus::Confirmed {
+                block_height: info.block_height,
+                epoch: info.epoch_no,
+            }),
+            None => Ok(TxStatus::NotFound),
+        }
     }
 }
 
@@ -308,6 +358,42 @@ mod tests {
             c.url("address_info"),
             "https://api.koios.rest/api/v1/address_info"
         );
+    }
+
+    #[test]
+    fn deserializes_tx_info_response() {
+        const SAMPLE: &str = r#"[
+            {
+                "tx_hash": "deadbeef0000000000000000000000000000000000000000000000000000aaaa",
+                "block_height": 12345678,
+                "epoch_no": 480
+            }
+        ]"#;
+        let raw: Vec<KoiosTxInfo> = serde_json::from_str(SAMPLE).unwrap();
+        assert_eq!(raw.len(), 1);
+        assert_eq!(raw[0].block_height, Some(12345678));
+        assert_eq!(raw[0].epoch_no, Some(480));
+    }
+
+    #[test]
+    fn deserializes_empty_tx_info_response() {
+        let raw: Vec<KoiosTxInfo> = serde_json::from_str("[]").unwrap();
+        assert!(raw.is_empty());
+    }
+
+    #[test]
+    fn tx_status_serializes_with_tag() {
+        let confirmed = TxStatus::Confirmed {
+            block_height: Some(100),
+            epoch: Some(5),
+        };
+        let json = serde_json::to_string(&confirmed).unwrap();
+        assert!(json.contains("\"status\":\"confirmed\""));
+        assert!(json.contains("\"block_height\":100"));
+
+        let pending = TxStatus::NotFound;
+        let json = serde_json::to_string(&pending).unwrap();
+        assert!(json.contains("\"status\":\"not_found\""));
     }
 
     /// Live network test against the public Koios mainnet endpoint.
