@@ -87,6 +87,7 @@ dependencies = [
  "pallas-codec",
  "pallas-crypto",
  "pallas-primitives",
+ "pallas-traverse",
  "pallas-txbuilder",
  "pallas-wallet",
  "serde",
