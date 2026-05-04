@@ -39,6 +39,7 @@ pub mod cip68;
 pub mod derive;
 pub mod metadata;
 pub mod mint;
+pub mod plutus;
 pub mod sign;
 pub mod stake;
 pub mod tx;
@@ -53,6 +54,10 @@ pub use mint::{
     build_unsigned_mint, PolicySpec,
 };
 pub use sign::add_witness;
+pub use plutus::{
+    build_signed_plutus_spend, looks_like_script_address, PlutusExUnits, PlutusInput,
+    PlutusVersion, DEFAULT_EX_UNITS, MIN_COLLATERAL_LOVELACE,
+};
 pub use stake::{build_signed_stake_delegation, parse_pool_id, STAKE_KEY_DEPOSIT_LOVELACE};
 pub use tx::{
     build_signed_payment, build_signed_payment_with_assets, build_unsigned_payment,
