@@ -1,0 +1,23 @@
+# wallet-chain — pluggable backends for chain queries.
+#
+# A `ChainBackend` trait abstracts over Koios (HTTPS), Ogmios (WS/HTTP),
+# or any future option. Phase 1 ships with a Koios implementation since
+# Sulkta already runs Koios endpoints.
+#
+# Submission paths land in phase 2. Read-only queries first.
+
+[package]
+name = "wallet-chain"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+tokio = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = "0.1"

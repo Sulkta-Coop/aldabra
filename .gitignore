@@ -1,0 +1,18 @@
+# Rust
+target/
+**/*.rs.bk
+Cargo.lock.bk
+
+# Editor
+.idea/
+.vscode/
+*.swp
+*~
+
+# Sulkta — never commit secrets
+*.mnemonic
+*.key
+*.age
+.env
+.env.*
+data/
