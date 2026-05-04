@@ -35,13 +35,22 @@ use pallas_addresses::{
 use thiserror::Error;
 use zeroize::ZeroizeOnDrop;
 
+pub mod cip68;
 pub mod derive;
 pub mod metadata;
 pub mod mint;
+pub mod sign;
 pub mod tx;
+pub use cip68::{
+    build_cip68_datum_cbor, ft_asset_name, ref_nft_asset_name, user_nft_asset_name,
+};
 pub use derive::{derive_payment_key, derive_stake_key, PaymentKey, StakeKey};
 pub use metadata::{build_cip25_aux_data, CIP25_LABEL};
-pub use mint::{build_signed_mint, build_signed_mint_with_metadata, build_unsigned_mint, PolicySpec};
+pub use mint::{
+    build_signed_cip68_nft_mint, build_signed_mint, build_signed_mint_with_metadata,
+    build_unsigned_mint, PolicySpec,
+};
+pub use sign::add_witness;
 pub use tx::{
     build_signed_payment, build_signed_payment_with_assets, build_unsigned_payment,
     build_unsigned_payment_with_assets, hex_decode, AssetSpec, InputUtxo, PaymentSummary,

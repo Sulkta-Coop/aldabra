@@ -36,6 +36,7 @@ use pallas_txbuilder::{BuildConway, BuiltTransaction, Input, Output, ScriptKind,
 use pallas_wallet::PrivateKey;
 use serde::{Deserialize, Serialize};
 
+use crate::cip68::{build_cip68_datum_cbor, ref_nft_asset_name, user_nft_asset_name};
 use crate::tx::{InputUtxo, PaymentSummary, ProtocolParams, UnsignedPayment};
 use crate::{Network, PaymentKey, WalletError};
 
@@ -640,6 +641,198 @@ pub fn build_unsigned_mint(
     Ok(UnsignedPayment { cbor_hex, summary })
 }
 
+/// Build + sign a CIP-68 NFT mint.
+///
+/// Issues two assets simultaneously under a single policy:
+/// - **Reference NFT** (label `100`, prefix `0x000643b0`) — quantity 1,
+///   lands at `ref_address` with the metadata in its inline datum.
+/// - **User NFT** (label `222`, prefix `0x000de140`) — quantity 1, lands
+///   at `user_address` for the end recipient.
+///
+/// `name_body` is the raw asset-name body (NOT hex). The function
+/// prefixes both 100 and 222 onto it. Combined name length must be
+/// ≤32 bytes (so `name_body.len() ≤ 28`).
+///
+/// `metadata` is the JSON object of CIP-68 attributes (`name`,
+/// `image`, `description`, etc.). It's wrapped in the canonical
+/// `Constr 0 [meta_map, version=2, Constr 0 []]` Plutus Data shape.
+///
+/// For mutable NFTs, set `ref_address == change_address` (the
+/// wallet's own address); the wallet's payment key can later spend
+/// the ref NFT UTXO and re-create it with updated metadata.
+///
+/// For immutable NFTs, lock `ref_address` at an always-fails script
+/// — that's a Phase 4 concern; today this function trusts whatever
+/// address you pass.
+#[allow(clippy::too_many_arguments)]
+pub fn build_signed_cip68_nft_mint(
+    payment_key: &PaymentKey,
+    network: Network,
+    available_utxos: &[InputUtxo],
+    change_address_bech32: &str,
+    user_address_bech32: &str,
+    user_lovelace: u64,
+    ref_address_bech32: &str,
+    ref_lovelace: u64,
+    name_body: &[u8],
+    metadata: &serde_json::Value,
+    policy: &PolicySpec,
+    params: &ProtocolParams,
+) -> Result<Vec<u8>, WalletError> {
+    let private = payment_key_to_private(payment_key)?;
+    let payment_pkh = payment_key.public_key_hash();
+    let user_addr = parse_address(user_address_bech32)?;
+    let ref_addr = parse_address(ref_address_bech32)?;
+    let change_addr = parse_address(change_address_bech32)?;
+    let network_id = network_id_for(network);
+
+    let policy_id = policy.policy_id()?;
+    let script_cbor = policy.to_cbor()?;
+
+    let ref_name = ref_nft_asset_name(name_body)?;
+    let user_name = user_nft_asset_name(name_body)?;
+
+    let datum_cbor = build_cip68_datum_cbor(metadata)?;
+
+    // Lovelace need: user output + ref output + fee + min_change.
+    let fee_pass1: u64 = 1_000_000;
+    let need = user_lovelace
+        .checked_add(ref_lovelace)
+        .and_then(|x| x.checked_add(fee_pass1))
+        .and_then(|x| x.checked_add(params.min_utxo_lovelace))
+        .ok_or_else(|| WalletError::Derivation("amount overflow".into()))?;
+
+    let mut sorted: Vec<InputUtxo> = available_utxos.to_vec();
+    sorted.sort_by(|a, b| b.lovelace.cmp(&a.lovelace));
+    let mut acc: u64 = 0;
+    let mut selected: Vec<InputUtxo> = Vec::new();
+    for u in sorted {
+        acc = acc.saturating_add(u.lovelace);
+        selected.push(u);
+        if acc >= need {
+            break;
+        }
+    }
+    if acc < need {
+        return Err(WalletError::Derivation(format!(
+            "insufficient funds for cip68 mint: need {need} lovelace, have {acc}"
+        )));
+    }
+    let total_in: u64 = selected.iter().map(|u| u.lovelace).sum();
+
+    // Aggregate input assets to preserve them on change.
+    let mut input_assets: std::collections::BTreeMap<String, u64> = Default::default();
+    for u in &selected {
+        for (k, v) in &u.assets {
+            let entry = input_assets.entry(k.clone()).or_insert(0);
+            *entry = entry.saturating_add(*v);
+        }
+    }
+
+    let build_with_fee = |fee: u64,
+                         change_lovelace: u64|
+     -> Result<StagingTransaction, WalletError> {
+        let mut staging = StagingTransaction::new();
+        for u in &selected {
+            let h = parse_tx_hash(&u.tx_hash_hex)?;
+            staging = staging.input(Input::new(h, u.output_index as u64));
+        }
+
+        // Output 1: ref NFT @ ref_address, with inline datum.
+        let ref_out = Output::new(ref_addr.clone(), ref_lovelace)
+            .add_asset(policy_id, ref_name.clone(), 1)
+            .map_err(|e| WalletError::Derivation(format!("ref add_asset: {e}")))?
+            .set_inline_datum(datum_cbor.clone());
+        staging = staging.output(ref_out);
+
+        // Output 2: user NFT @ user_address.
+        let user_out = Output::new(user_addr.clone(), user_lovelace)
+            .add_asset(policy_id, user_name.clone(), 1)
+            .map_err(|e| WalletError::Derivation(format!("user add_asset: {e}")))?;
+        staging = staging.output(user_out);
+
+        // Output 3 (optional): change @ wallet, with leftover input assets.
+        let nonzero_change_assets: std::collections::BTreeMap<String, u64> = input_assets
+            .iter()
+            .filter(|(_, q)| **q > 0)
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
+        if change_lovelace > 0 || !nonzero_change_assets.is_empty() {
+            let mut change_out = Output::new(change_addr.clone(), change_lovelace);
+            for (k, q) in &nonzero_change_assets {
+                if k.len() < 56 {
+                    return Err(WalletError::Derivation(
+                        "change asset key shorter than 56 chars".into(),
+                    ));
+                }
+                let p = parse_pkh(&k[..56])?;
+                let n = parse_asset_name(&k[56..])?;
+                change_out = change_out
+                    .add_asset(p, n, *q)
+                    .map_err(|e| WalletError::Derivation(format!("change add_asset: {e}")))?;
+            }
+            staging = staging.output(change_out);
+        }
+
+        staging = staging
+            .mint_asset(policy_id, ref_name.clone(), 1)
+            .map_err(|e| WalletError::Derivation(format!("mint ref: {e}")))?
+            .mint_asset(policy_id, user_name.clone(), 1)
+            .map_err(|e| WalletError::Derivation(format!("mint user: {e}")))?
+            .script(ScriptKind::Native, script_cbor.clone())
+            .disclosed_signer(payment_pkh)
+            .fee(fee)
+            .network_id(network_id);
+
+        Ok(staging)
+    };
+
+    // Pass 1 — placeholder fee, measure unsigned size, recompute.
+    let change_pass1 = total_in
+        .checked_sub(user_lovelace + ref_lovelace + fee_pass1)
+        .ok_or_else(|| {
+            WalletError::Derivation("pass1: insufficient lovelace for cip68 outputs".into())
+        })?;
+    let staging1 = build_with_fee(fee_pass1, change_pass1)?;
+    let unsigned = staging1
+        .build_conway_raw()
+        .map_err(|e| WalletError::Derivation(format!("conway build (pass1): {e}")))?
+        .tx_bytes
+        .0;
+    let est_signed = (unsigned.len() as u64) + WITNESS_OVERHEAD_BYTES;
+    let real_fee = params.min_fee_for_size(est_signed);
+
+    let token_change = !input_assets.is_empty();
+    let (final_fee, final_change) = match total_in
+        .checked_sub(user_lovelace + ref_lovelace + real_fee)
+    {
+        Some(c) if c >= params.min_utxo_lovelace || token_change => {
+            if token_change && c < params.min_utxo_lovelace {
+                return Err(WalletError::Derivation(format!(
+                    "insufficient ADA for token-bearing change: change={c}, min={}",
+                    params.min_utxo_lovelace
+                )));
+            }
+            (real_fee, c)
+        }
+        Some(c) => (real_fee + c, 0),
+        None => {
+            return Err(WalletError::Derivation(format!(
+                "insufficient funds for fee: total_in={total_in} fee={real_fee}"
+            )))
+        }
+    };
+
+    let staging2 = build_with_fee(final_fee, final_change)?;
+    let built = staging2
+        .build_conway_raw()
+        .map_err(|e| WalletError::Derivation(format!("conway build (final): {e}")))?;
+    let signed = built
+        .sign(private)
+        .map_err(|e| WalletError::Derivation(format!("sign: {e}")))?;
+    Ok(signed.tx_bytes.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -793,6 +986,68 @@ mod tests {
     fn parse_pkh_validates_length() {
         assert!(parse_pkh("ab").is_err());
         assert!(parse_pkh(&"ee".repeat(28)).is_ok());
+    }
+
+    #[test]
+    fn build_signed_cip68_nft_mint_produces_two_assets_and_inline_datum() {
+        use pallas_primitives::Fragment;
+        let payment = payment_from_canonical();
+        let change = change_address(Network::Preprod);
+        let policy = PolicySpec::single_sig(&payment);
+        let utxos = vec![InputUtxo {
+            tx_hash_hex: "deadbeef".repeat(8),
+            output_index: 0,
+            lovelace: 200_000_000,
+            assets: Default::default(),
+        }];
+        let metadata = serde_json::json!({
+            "name": "ALDABRA",
+            "image": "ipfs://QmAldabraTortoise",
+            "description": "First Sulkta CIP-68 NFT",
+        });
+        let cbor = build_signed_cip68_nft_mint(
+            &payment,
+            Network::Preprod,
+            &utxos,
+            &change,
+            &to_address_preprod(),
+            2_000_000,
+            &change, // ref NFT lives at wallet's own addr (mutable)
+            2_000_000,
+            b"ALDABRA",
+            &metadata,
+            &policy,
+            &ProtocolParams::default(),
+        )
+        .expect("cip68 mint builds + signs");
+
+        let tx = pallas_primitives::conway::Tx::decode_fragment(&cbor)
+            .expect("decode signed cip68 mint cbor");
+
+        // Mint field should hold ONE policy with TWO asset entries (100 + 222).
+        let mint = tx.transaction_body.mint.expect("mint set");
+        let mint_pairs: Vec<_> = mint.to_vec();
+        assert_eq!(mint_pairs.len(), 1, "one policy");
+        let (_pid, assets) = &mint_pairs[0];
+        let asset_pairs: Vec<_> = assets.clone().to_vec();
+        assert_eq!(asset_pairs.len(), 2, "ref + user assets minted");
+
+        // Outputs must include the ref NFT output WITH inline_datum.
+        let outputs: Vec<_> = tx.transaction_body.outputs.to_vec();
+        // 3 outputs: ref, user, change.
+        assert_eq!(outputs.len(), 3, "expected ref + user + change outputs");
+
+        let mut found_inline_datum = false;
+        for o in outputs {
+            let pallas_primitives::conway::PseudoTransactionOutput::PostAlonzo(po) = o else {
+                continue;
+            };
+            if let Some(pallas_primitives::conway::PseudoDatumOption::Data(_)) = po.datum_option {
+                found_inline_datum = true;
+                break;
+            }
+        }
+        assert!(found_inline_datum, "ref NFT output must carry an inline datum");
     }
 
     #[test]
