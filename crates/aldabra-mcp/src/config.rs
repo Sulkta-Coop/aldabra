@@ -1,0 +1,194 @@
+//! Daemon configuration.
+//!
+//! Sources, in priority order:
+//! 1. Environment variables (`ALDABRA_NETWORK`, `ALDABRA_KOIOS_BASE`,
+//!    `ALDABRA_ACCOUNT`, `ALDABRA_INDEX`, `ALDABRA_DATA`)
+//! 2. `$ALDABRA_DATA/config.toml` if it exists
+//! 3. Hardcoded defaults — preprod, public Koios, account 0, index 0,
+//!    data dir `~/.aldabra` (or `/var/lib/aldabra` if running as root)
+//!
+//! Env wins so a docker compose override doesn't require a config file
+//! mount.
+
+use std::path::PathBuf;
+
+use aldabra_core::Network;
+use serde::Deserialize;
+use thiserror::Error;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub network: Network,
+    pub koios_base: String,
+    pub account: u32,
+    pub index: u32,
+    pub data_dir: PathBuf,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct FileConfig {
+    #[serde(default)]
+    network: Option<String>,
+    #[serde(default)]
+    koios_base: Option<String>,
+    #[serde(default)]
+    account: Option<u32>,
+    #[serde(default)]
+    index: Option<u32>,
+}
+
+fn parse_network(s: &str) -> Result<Network, ConfigError> {
+    match s.to_ascii_lowercase().as_str() {
+        "mainnet" => Ok(Network::Mainnet),
+        "preview" => Ok(Network::Preview),
+        "preprod" => Ok(Network::Preprod),
+        other => Err(ConfigError::InvalidNetwork(other.to_string())),
+    }
+}
+
+fn default_koios_for(network: Network) -> &'static str {
+    match network {
+        Network::Mainnet => "https://api.koios.rest/api/v1",
+        Network::Preview => "https://preview.koios.rest/api/v1",
+        Network::Preprod => "https://preprod.koios.rest/api/v1",
+    }
+}
+
+fn default_data_dir() -> PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        PathBuf::from(home).join(".aldabra")
+    } else {
+        PathBuf::from("/var/lib/aldabra")
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("invalid network {0:?}: expected mainnet|preview|preprod")]
+    InvalidNetwork(String),
+
+    #[error("config file at {path}: {source}")]
+    File {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("config file at {path}: {source}")]
+    Parse {
+        path: PathBuf,
+        #[source]
+        source: toml::de::Error,
+    },
+
+    #[error("env var {var} not parseable: {value:?}")]
+    EnvParse { var: &'static str, value: String },
+}
+
+impl Config {
+    /// Resolve the effective config from env + file + defaults.
+    pub fn load() -> Result<Self, ConfigError> {
+        let data_dir: PathBuf = std::env::var("ALDABRA_DATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| default_data_dir());
+
+        // Optional file at $ALDABRA_DATA/config.toml
+        let file_path = data_dir.join("config.toml");
+        let file_cfg = if file_path.exists() {
+            let raw = std::fs::read_to_string(&file_path).map_err(|e| ConfigError::File {
+                path: file_path.clone(),
+                source: e,
+            })?;
+            toml::from_str::<FileConfig>(&raw).map_err(|e| ConfigError::Parse {
+                path: file_path.clone(),
+                source: e,
+            })?
+        } else {
+            FileConfig::default()
+        };
+
+        let network = if let Ok(env) = std::env::var("ALDABRA_NETWORK") {
+            parse_network(&env)?
+        } else if let Some(s) = file_cfg.network.as_deref() {
+            parse_network(s)?
+        } else {
+            Network::Preprod
+        };
+
+        let koios_base = std::env::var("ALDABRA_KOIOS_BASE")
+            .ok()
+            .or(file_cfg.koios_base)
+            .unwrap_or_else(|| default_koios_for(network).to_string());
+
+        let account = match std::env::var("ALDABRA_ACCOUNT") {
+            Ok(s) => s
+                .parse::<u32>()
+                .map_err(|_| ConfigError::EnvParse { var: "ALDABRA_ACCOUNT", value: s })?,
+            Err(_) => file_cfg.account.unwrap_or(0),
+        };
+
+        let index = match std::env::var("ALDABRA_INDEX") {
+            Ok(s) => s
+                .parse::<u32>()
+                .map_err(|_| ConfigError::EnvParse { var: "ALDABRA_INDEX", value: s })?,
+            Err(_) => file_cfg.index.unwrap_or(0),
+        };
+
+        Ok(Self {
+            network,
+            koios_base,
+            account,
+            index,
+            data_dir,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_full_toml() {
+        let toml = r#"
+            network = "mainnet"
+            koios_base = "https://my.koios/api/v1"
+            account = 7
+            index = 3
+        "#;
+        let cfg: FileConfig = toml::from_str(toml).unwrap();
+        assert_eq!(cfg.network.as_deref(), Some("mainnet"));
+        assert_eq!(cfg.koios_base.as_deref(), Some("https://my.koios/api/v1"));
+        assert_eq!(cfg.account, Some(7));
+        assert_eq!(cfg.index, Some(3));
+    }
+
+    #[test]
+    fn empty_toml_is_ok() {
+        let cfg: FileConfig = toml::from_str("").unwrap();
+        assert!(cfg.network.is_none());
+        assert!(cfg.koios_base.is_none());
+    }
+
+    #[test]
+    fn parse_network_accepts_canonical_names() {
+        assert!(matches!(parse_network("mainnet").unwrap(), Network::Mainnet));
+        assert!(matches!(parse_network("Preview").unwrap(), Network::Preview));
+        assert!(matches!(parse_network("PREPROD").unwrap(), Network::Preprod));
+    }
+
+    #[test]
+    fn parse_network_rejects_garbage() {
+        assert!(matches!(
+            parse_network("ghostnet"),
+            Err(ConfigError::InvalidNetwork(_))
+        ));
+    }
+
+    #[test]
+    fn default_koios_per_network() {
+        assert!(default_koios_for(Network::Mainnet).contains("api.koios.rest"));
+        assert!(default_koios_for(Network::Preprod).contains("preprod.koios.rest"));
+        assert!(default_koios_for(Network::Preview).contains("preview.koios.rest"));
+    }
+}

@@ -41,9 +41,18 @@ pallas-addresses = "0.32"
 pallas-txbuilder = "0.32"
 pallas-network = "0.32"
 
-# Mnemonic + key derivation. bip39 for the wordlist, then pallas-crypto
-# handles the Cardano-specific CIP-3 / CIP-1852 derivation paths.
+# Mnemonic + key derivation.
+#  bip39 — 24-word wordlist parsing + BIP-39 entropy extraction.
+#  ed25519-bip32 — Cardano's variant of BIP-32-Ed25519 HD derivation
+#                  (XPrv + DerivationScheme::V2 hard/soft children).
+#                  pallas-crypto only ships raw ed25519, not HD derivation.
+#  cryptoxide — PBKDF2-HMAC-SHA512 for Icarus master-key generation
+#               (CIP-3). Already pulled in transitively by
+#               ed25519-bip32; declared here so we can use pbkdf2 + Sha512
+#               directly in aldabra-core.
 bip39 = "2"
+ed25519-bip32 = "0.4"
+cryptoxide = "0.4"
 
 # At-rest encryption for the mnemonic + derived keys on disk. age is
 # what the cauldron Fernet pattern would have been if we'd had it back
@@ -73,3 +82,10 @@ rmcp = { version = "0.1", features = ["server", "transport-io"] }
 # Logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Config file parsing — TOML at $ALDABRA_DATA/config.toml.
+toml = "0.9"
+
+# Hidden-input passphrase prompts for the mnemonic bootstrap CLI.
+# rpassword is the standard "tty echo off" prompt crate.
+rpassword = "7"

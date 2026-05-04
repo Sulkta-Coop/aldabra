@@ -30,6 +30,8 @@ pallas-codec = { workspace = true }
 pallas-crypto = { workspace = true }
 pallas-addresses = { workspace = true }
 bip39 = { workspace = true }
+ed25519-bip32 = { workspace = true }
+cryptoxide = { workspace = true }
 zeroize = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }
