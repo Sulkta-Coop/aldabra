@@ -28,9 +28,9 @@ use aldabra_chain::{ChainBackend, KoiosClient};
 use aldabra_core::{
     add_witness, build_signed_cip68_nft_mint, build_signed_mint_with_metadata,
     build_signed_payment_with_assets, build_signed_plutus_spend, build_signed_stake_delegation,
-    build_unsigned_mint, build_unsigned_payment_with_assets, hex_decode, AssetSpec, InputUtxo,
-    Network, PaymentKey, PlutusExUnits, PlutusInput, PlutusVersion, PolicySpec, ProtocolParams,
-    StakeKey, DEFAULT_EX_UNITS,
+    build_unsigned_mint, build_unsigned_payment_with_assets, hex_decode, summarize_tx, AssetSpec,
+    InputUtxo, Network, PaymentKey, PlutusExUnits, PlutusInput, PlutusVersion, PolicySpec,
+    ProtocolParams, StakeKey, DEFAULT_EX_UNITS,
 };
 use rmcp::{model::ServerInfo, schemars, tool, ServerHandler};
 use serde::Deserialize;
@@ -90,6 +90,21 @@ impl WalletService {
                 max_send_lovelace,
             }),
         }
+    }
+
+    /// Reject if `lovelace` exceeds the wallet's hard cap unless
+    /// `force=true`. Used by every tool that moves lovelace to a
+    /// non-wallet destination — wallet.send, wallet.mint,
+    /// wallet.mint.cip68_nft, wallet.script.spend.
+    /// (HIGH-1 audit fix: previously only wallet.send had this guard.)
+    fn enforce_value_cap(&self, lovelace: u64, force: bool) -> Result<(), String> {
+        if lovelace > self.inner.max_send_lovelace && !force {
+            return Err(format!(
+                "lovelace {lovelace} exceeds max_send_lovelace {}; pass force=true to override",
+                self.inner.max_send_lovelace
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -195,6 +210,10 @@ pub struct ScriptSpendArgs {
     /// validators; tune for real ones).
     #[serde(default)]
     pub ex_units: Option<ExUnitsArg>,
+    /// Bypass the hard cap on `payout_lovelace`. Required if a
+    /// Plutus spend unlocks a large UTXO and routes it elsewhere.
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -217,6 +236,16 @@ pub struct StakeDelegateArgs {
 
 fn default_register_first() -> bool {
     true
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct TxSummaryArgs {
+    /// Hex-encoded Conway-era tx CBOR — unsigned, partially-signed,
+    /// or fully signed. Decoded read-only and turned into a
+    /// human-reviewable JSON summary. **Always run this before
+    /// `wallet.sign_partial` or `wallet.submit_signed_tx` on a
+    /// CBOR you didn't build yourself.**
+    pub cbor_hex: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -258,6 +287,11 @@ pub struct Cip68NftArgs {
     /// wallet's payment key.
     #[serde(default)]
     pub invalid_after_slot: Option<u64>,
+    /// Bypass the hard cap (`max_send_lovelace`) on the sum of
+    /// `user_lovelace + ref_lovelace`. Defaults small but a
+    /// user-confirmed large NFT mint can override.
+    #[serde(default)]
+    pub force: bool,
 }
 
 fn default_token_lovelace() -> u64 {
@@ -288,6 +322,11 @@ pub struct MintArgs {
     /// rendering the asset.
     #[serde(default)]
     pub metadata: Option<serde_json::Value>,
+    /// Bypass the configured `max_send_lovelace` hard cap on
+    /// `dest_lovelace`. Only pass `true` for an intentional,
+    /// user-confirmed large mint output.
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[tool(tool_box)]
@@ -367,12 +406,7 @@ impl WalletService {
         if lovelace == 0 {
             return Err("lovelace must be > 0".into());
         }
-        if lovelace > self.inner.max_send_lovelace && !force {
-            return Err(format!(
-                "lovelace {lovelace} exceeds max_send_lovelace {}; pass force=true to override",
-                self.inner.max_send_lovelace
-            ));
-        }
+        self.enforce_value_cap(lovelace, force)?;
 
         let utxos = self
             .inner
@@ -548,6 +582,7 @@ impl WalletService {
             quantity,
             invalid_after_slot,
             metadata,
+            force,
         }: MintArgs,
     ) -> Result<String, String> {
         if quantity == 0 {
@@ -558,6 +593,9 @@ impl WalletService {
                 "dest_lovelace {dest_lovelace} below 1 ADA min — token-bearing UTXO will be rejected"
             ));
         }
+        // HIGH-1 audit fix: enforce hard cap on lovelace going to a
+        // potentially-non-wallet destination.
+        self.enforce_value_cap(dest_lovelace, force)?;
 
         let utxos = self
             .inner
@@ -625,11 +663,19 @@ impl WalletService {
             ref_address,
             ref_lovelace,
             invalid_after_slot,
+            force,
         }: Cip68NftArgs,
     ) -> Result<String, String> {
         if user_lovelace < 1_000_000 || ref_lovelace < 1_000_000 {
             return Err("user_lovelace and ref_lovelace must each be ≥ 1 ADA".into());
         }
+        // HIGH-1: cap on the total lovelace that leaves the wallet
+        // toward non-self destinations. Sum the two outputs; if either
+        // overflows, also reject.
+        let total = user_lovelace
+            .checked_add(ref_lovelace)
+            .ok_or("user_lovelace + ref_lovelace overflow")?;
+        self.enforce_value_cap(total, force)?;
         let name_body = hex_decode(&name_body_hex).map_err(|e| format!("name_body_hex: {e}"))?;
         if name_body.len() > 28 {
             return Err(format!(
@@ -708,8 +754,12 @@ impl WalletService {
             payout_address,
             payout_lovelace,
             ex_units,
+            force,
         }: ScriptSpendArgs,
     ) -> Result<String, String> {
+        // HIGH-1: cap on payout_lovelace (the funds going to the
+        // potentially-non-wallet payout address).
+        self.enforce_value_cap(payout_lovelace, force)?;
         let version = match plutus_version.to_ascii_lowercase().as_str() {
             "v1" => PlutusVersion::V1,
             "v2" => PlutusVersion::V2,
@@ -923,6 +973,19 @@ impl WalletService {
         )
         .map_err(|e| format!("build unsigned mint: {e}"))?;
         serde_json::to_string(&unsigned).map_err(|e| e.to_string())
+    }
+
+    #[tool(
+        name = "wallet.tx_summary",
+        description = "Decode a Conway-era tx CBOR (unsigned, partial, or signed) into a human-reviewable JSON summary: tx_hash, inputs count, outputs (address+lovelace+assets+inline_datum flag), fee, certificates, mint, witness count, aux-data presence. **Read-only — does not sign or submit.** Run this before `wallet.sign_partial` on any CBOR you didn't build yourself."
+    )]
+    async fn wallet_tx_summary(
+        &self,
+        #[tool(aggr)] TxSummaryArgs { cbor_hex }: TxSummaryArgs,
+    ) -> Result<String, String> {
+        let bytes = hex_decode(&cbor_hex).map_err(|e| format!("decode: {e}"))?;
+        let summary = summarize_tx(&bytes).map_err(|e| format!("summarize: {e}"))?;
+        serde_json::to_string(&summary).map_err(|e| e.to_string())
     }
 
     #[tool(

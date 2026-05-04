@@ -130,6 +130,13 @@ fn parse_u64(s: &str, field: &str) -> Result<u64, ChainError> {
         .map_err(|e| ChainError::Decode(format!("{field}: {e} (got {s:?})")))
 }
 
+/// True iff `s` is exactly 64 hex chars — what a Cardano tx hash must
+/// look like. Used by `submit_tx` to validate the response wasn't an
+/// error message wrapped in quotes.
+fn is_hex_64(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
 fn asset_key(policy_id: &str, asset_name_hex: &str) -> String {
     let mut k = String::with_capacity(policy_id.len() + asset_name_hex.len());
     k.push_str(policy_id);
@@ -205,18 +212,30 @@ impl ChainBackend for KoiosClient {
             .await
             .map_err(|e| ChainError::Decode(e.to_string()))?;
         // Koios returns the tx hash as a quoted JSON string. Strip the
-        // surrounding quotes if present.
-        Ok(body.trim().trim_matches('"').to_string())
+        // surrounding quotes if present, then validate the result is
+        // exactly 64 hex chars.
+        // M-4 audit fix: previously a quoted error message would
+        // round-trip as a fake tx_hash.
+        let hash = body.trim().trim_matches('"').to_string();
+        if !is_hex_64(&hash) {
+            return Err(ChainError::Decode(format!(
+                "submittx returned non-hash response: {body:?}"
+            )));
+        }
+        Ok(hash)
     }
 
     async fn tx_status(&self, tx_hash: &str) -> Result<TxStatus, ChainError> {
         let body = TxHashesBody { tx_hashes: vec![tx_hash] };
         let raw: Vec<KoiosTxInfo> = self.post_json("tx_info", &body).await?;
         match raw.into_iter().next() {
-            Some(info) => Ok(TxStatus::Confirmed {
-                block_height: info.block_height,
-                epoch: info.epoch_no,
-            }),
+            Some(info) => match info.block_height {
+                Some(h) => Ok(TxStatus::Confirmed {
+                    block_height: h,
+                    epoch: info.epoch_no,
+                }),
+                None => Ok(TxStatus::Pending),
+            },
             None => Ok(TxStatus::NotFound),
         }
     }
@@ -343,6 +362,16 @@ mod tests {
     }
 
     #[test]
+    fn is_hex_64_validates_tx_hash_shape() {
+        assert!(is_hex_64(&"a".repeat(64)));
+        assert!(is_hex_64(&"ABCDef0123456789".repeat(4)));
+        assert!(!is_hex_64(&"a".repeat(63)), "wrong length");
+        assert!(!is_hex_64(&"a".repeat(65)), "wrong length");
+        assert!(!is_hex_64(&"z".repeat(64)), "non-hex chars");
+        assert!(!is_hex_64("invalid tx"), "error message");
+    }
+
+    #[test]
     fn parse_u64_rejects_garbage() {
         let err = parse_u64("not-a-number", "test").unwrap_err();
         match err {
@@ -384,15 +413,19 @@ mod tests {
     #[test]
     fn tx_status_serializes_with_tag() {
         let confirmed = TxStatus::Confirmed {
-            block_height: Some(100),
+            block_height: 100,
             epoch: Some(5),
         };
         let json = serde_json::to_string(&confirmed).unwrap();
         assert!(json.contains("\"status\":\"confirmed\""));
         assert!(json.contains("\"block_height\":100"));
 
-        let pending = TxStatus::NotFound;
+        let pending = TxStatus::Pending;
         let json = serde_json::to_string(&pending).unwrap();
+        assert!(json.contains("\"status\":\"pending\""));
+
+        let nf = TxStatus::NotFound;
+        let json = serde_json::to_string(&nf).unwrap();
         assert!(json.contains("\"status\":\"not_found\""));
     }
 

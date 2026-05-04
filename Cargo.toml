@@ -52,7 +52,8 @@ pallas-network = "0.32"
 #               (CIP-3). Already pulled in transitively by
 #               ed25519-bip32; declared here so we can use pbkdf2 + Sha512
 #               directly in aldabra-core.
-bip39 = "2"
+# `rand` feature pulls in OsRng-backed Mnemonic::generate_in for new-wallet flows.
+bip39 = { version = "2", features = ["rand"] }
 ed25519-bip32 = "0.4"
 cryptoxide = "0.4"
 

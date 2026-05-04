@@ -17,9 +17,7 @@
 //! follow-ups. ExUnits today come from the caller.
 
 use bech32::FromBase32;
-use pallas_codec::minicbor;
 use pallas_crypto::hash::Hash;
-use pallas_primitives::Fragment;
 use pallas_txbuilder::{BuildConway, ExUnits, Input, Output, ScriptKind, StagingTransaction};
 
 use crate::sign::add_witness;
@@ -94,20 +92,6 @@ fn parse_tx_hash(hex_str: &str) -> Result<Hash<32>, WalletError> {
             .map_err(|_| WalletError::Derivation(format!("invalid hex in tx_hash: {hex_str}")))?;
     }
     Ok(Hash::<32>::new(out))
-}
-
-fn decode_hex(s: &str) -> Result<Vec<u8>, WalletError> {
-    if s.len() % 2 != 0 {
-        return Err(WalletError::Derivation("hex string odd length".into()));
-    }
-    let mut out = Vec::with_capacity(s.len() / 2);
-    for i in (0..s.len()).step_by(2) {
-        out.push(
-            u8::from_str_radix(&s[i..i + 2], 16)
-                .map_err(|_| WalletError::Derivation(format!("invalid hex: {s}")))?,
-        );
-    }
-    Ok(out)
 }
 
 fn network_id_for(network: Network) -> u8 {
@@ -363,6 +347,7 @@ mod tests {
         .expect("plutus spend builds + signs");
         assert!(cbor.len() > 200);
 
+        use pallas_primitives::Fragment;
         let tx = pallas_primitives::conway::Tx::decode_fragment(&cbor)
             .expect("decode plutus spend cbor");
         // Inputs include the locked UTXO + collateral.

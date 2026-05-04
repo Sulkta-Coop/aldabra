@@ -30,6 +30,59 @@ use aldabra_core::{Mnemonic, RootKey};
 use anyhow::{anyhow, Context, Result};
 use zeroize::Zeroizing;
 
+/// Atomically create a file with `0o600` permissions and write the
+/// payload. Replaces the older `fs::write` + `chmod` two-step which
+/// had a TOCTOU window where the file existed with default umask
+/// perms (often `0o644`) before the chmod tightened it.
+/// (M-2 audit fix.)
+#[cfg(unix)]
+fn write_owner_only(path: &Path, payload: &[u8]) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .with_context(|| format!("creating {}", path.display()))?;
+    f.write_all(payload)?;
+    f.sync_all().ok();
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn write_owner_only(path: &Path, payload: &[u8]) -> Result<()> {
+    fs::write(path, payload).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Read `ALDABRA_PASSPHRASE` env into a `Zeroizing<String>` so the
+/// in-process copy gets wiped when dropped. The env block itself
+/// isn't zeroizable — that's a documented headless tradeoff. (M-3
+/// audit fix.)
+fn passphrase_from_env() -> Option<Zeroizing<String>> {
+    std::env::var("ALDABRA_PASSPHRASE").ok().map(Zeroizing::new)
+}
+
+fn prompt_or_env_passphrase(confirm: bool) -> Result<Zeroizing<String>> {
+    if let Some(p) = passphrase_from_env() {
+        return Ok(p);
+    }
+    let p = Zeroizing::new(rpassword::prompt_password("set encryption passphrase: ")?);
+    if confirm {
+        let c = Zeroizing::new(rpassword::prompt_password("confirm passphrase: ")?);
+        if *p != *c {
+            return Err(anyhow!("passphrases did not match — re-run to retry"));
+        }
+    }
+    Ok(p)
+}
+
+fn unlock_passphrase() -> Result<Zeroizing<String>> {
+    if let Some(p) = passphrase_from_env() {
+        return Ok(p);
+    }
+    Ok(Zeroizing::new(rpassword::prompt_password("passphrase: ")?))
+}
+
 const MNEMONIC_FILENAME: &str = "mnemonic.age";
 
 /// Encrypt a mnemonic phrase with a passphrase. Pure — no I/O, no
@@ -88,15 +141,7 @@ pub fn load_or_create_root_key(data_dir: &Path) -> Result<RootKey> {
     if path.exists() {
         eprintln!("aldabra: unlocking mnemonic at {}", path.display());
         let blob = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-        // Headless-friendly: if ALDABRA_PASSPHRASE is set, use it
-        // and skip the prompt. Required when the daemon runs under
-        // an MCP client that owns stdin. Caller is responsible for
-        // sourcing the env from a secure place (systemd
-        // EnvironmentFile, docker secret, etc.).
-        let passphrase = match std::env::var("ALDABRA_PASSPHRASE") {
-            Ok(p) => p,
-            Err(_) => rpassword::prompt_password("passphrase: ")?,
-        };
+        let passphrase = unlock_passphrase()?;
         let phrase = decrypt_mnemonic(&blob, &passphrase)?;
         let mnemonic = Mnemonic::from_phrase(&phrase)?;
         Ok(mnemonic.into_root_key()?)
@@ -118,24 +163,9 @@ pub fn load_or_create_root_key(data_dir: &Path) -> Result<RootKey> {
         // Validate before asking for passphrase — fail fast on bad input.
         Mnemonic::from_phrase(trimmed)?;
 
-        // Headless-friendly: if ALDABRA_PASSPHRASE is set, use it
-        // for the bootstrap passphrase too. No confirm loop in that
-        // case — the env var IS the source of truth.
-        let passphrase = match std::env::var("ALDABRA_PASSPHRASE") {
-            Ok(p) => p,
-            Err(_) => {
-                let p = rpassword::prompt_password("set encryption passphrase: ")?;
-                let confirm = rpassword::prompt_password("confirm passphrase: ")?;
-                if p != confirm {
-                    return Err(anyhow!("passphrases did not match — re-run to retry"));
-                }
-                p
-            }
-        };
-
+        let passphrase = prompt_or_env_passphrase(true)?;
         let blob = encrypt_mnemonic(trimmed, &passphrase)?;
-        fs::write(&path, &blob).with_context(|| format!("writing {}", path.display()))?;
-        restrict_to_owner(&path)?;
+        write_owner_only(&path, &blob)?;
         eprintln!("aldabra: mnemonic encrypted to {}", path.display());
 
         let mnemonic = Mnemonic::from_phrase(trimmed)?;
@@ -143,18 +173,58 @@ pub fn load_or_create_root_key(data_dir: &Path) -> Result<RootKey> {
     }
 }
 
-#[cfg(unix)]
-fn restrict_to_owner(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mut perms = fs::metadata(path)?.permissions();
-    perms.set_mode(0o600);
-    fs::set_permissions(path, perms).context("chmod 600")?;
+/// Print a freshly generated 24-word mnemonic to stderr and exit.
+/// Read-only — does not touch disk. The user writes the phrase down
+/// (cold metal, paper, whatever) then re-runs `aldabra --bootstrap`
+/// to import it, OR uses `aldabra --bootstrap-new` for one-shot
+/// generate-and-encrypt.
+pub fn print_fresh_mnemonic() -> Result<()> {
+    let (_mnemonic, phrase) = Mnemonic::generate()?;
+    eprintln!("================ ALDABRA: NEW 24-WORD MNEMONIC ================");
+    eprintln!();
+    eprintln!("{}", phrase.as_str());
+    eprintln!();
+    eprintln!("WRITE THIS DOWN. It is the ONLY recovery path for this wallet.");
+    eprintln!("Anyone with this phrase can spend the wallet's funds.");
+    eprintln!();
+    eprintln!("To import: run `aldabra --bootstrap` and paste this phrase.");
+    eprintln!("===============================================================");
     Ok(())
 }
 
-#[cfg(not(unix))]
-fn restrict_to_owner(_path: &Path) -> Result<()> {
-    Ok(())
+/// Generate a fresh mnemonic, display it for the user to write down,
+/// then encrypt + persist it. Returns the derived [`RootKey`] so the
+/// caller can continue with address derivation. Combines what
+/// `print_fresh_mnemonic` + the import path of
+/// `load_or_create_root_key` would do separately.
+pub fn generate_and_save_root_key(data_dir: &Path) -> Result<RootKey> {
+    let path = mnemonic_path(data_dir);
+    if path.exists() {
+        return Err(anyhow!(
+            "mnemonic already exists at {} — refusing to overwrite. \
+             remove the file or use a different ALDABRA_DATA dir.",
+            path.display()
+        ));
+    }
+    fs::create_dir_all(data_dir)
+        .with_context(|| format!("creating {}", data_dir.display()))?;
+
+    let (mnemonic, phrase) = Mnemonic::generate()?;
+    eprintln!("================ ALDABRA: NEW 24-WORD MNEMONIC ================");
+    eprintln!();
+    eprintln!("{}", phrase.as_str());
+    eprintln!();
+    eprintln!("WRITE THIS DOWN. It is the ONLY recovery path for this wallet.");
+    eprintln!("Anyone with this phrase can spend the wallet's funds.");
+    eprintln!("===============================================================");
+    eprintln!();
+
+    let passphrase = prompt_or_env_passphrase(true)?;
+    let blob = encrypt_mnemonic(&phrase, &passphrase)?;
+    write_owner_only(&path, &blob)?;
+    eprintln!("aldabra: mnemonic encrypted to {}", path.display());
+
+    Ok(mnemonic.into_root_key()?)
 }
 
 #[cfg(test)]

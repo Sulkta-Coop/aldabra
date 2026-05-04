@@ -48,6 +48,7 @@ use pallas_crypto::key::ed25519::SecretKeyExtended;
 use pallas_txbuilder::{BuildConway, BuiltTransaction, Input, Output, StagingTransaction};
 use pallas_wallet::PrivateKey;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroize;
 
 use crate::{Network, PaymentKey, WalletError};
 
@@ -280,11 +281,20 @@ fn hex_decode_32(s: &str) -> Result<[u8; 32], WalletError> {
 /// Convert a [`PaymentKey`] into a `pallas-wallet::PrivateKey` so
 /// `BuiltTransaction::sign` can consume it. The XPrv's first 64
 /// bytes are the extended secret; we reuse them directly.
+///
+/// **M-1 audit fix**: defensive zeroize of the stack-resident
+/// extended-secret bytes after `from_bytes` consumes them. The
+/// SecretKeyExtended itself zeroizes on drop (pallas-crypto handles
+/// that); this just covers the local stack copy that lingers between
+/// `extended_secret_key()` returning and `from_bytes` taking it by
+/// value.
 fn payment_key_to_private(payment: &PaymentKey) -> Result<PrivateKey, WalletError> {
     let xprv: &XPrv = payment.xprv();
-    let extended: [u8; 64] = xprv.extended_secret_key();
+    let mut extended: [u8; 64] = xprv.extended_secret_key();
     let secret = SecretKeyExtended::from_bytes(extended)
-        .map_err(|e| WalletError::Derivation(format!("invalid extended secret: {e}")))?;
+        .map_err(|e| WalletError::Derivation(format!("invalid extended secret: {e}")));
+    extended.zeroize();
+    let secret = secret?;
     Ok(PrivateKey::Extended(secret))
 }
 
@@ -397,18 +407,6 @@ fn build_unsigned_bytes(
     Ok(built.tx_bytes.0)
 }
 
-fn build_and_sign(
-    staging: StagingTransaction,
-    private: PrivateKey,
-) -> Result<Vec<u8>, WalletError> {
-    let built = staging
-        .build_conway_raw()
-        .map_err(|e| WalletError::Derivation(format!("conway build: {e}")))?;
-    let signed = built
-        .sign(private)
-        .map_err(|e| WalletError::Derivation(format!("sign: {e}")))?;
-    Ok(signed.tx_bytes.0)
-}
 
 /// Internal helper — runs the two-pass fee refinement and returns
 /// the final `BuiltTransaction` plus a `PaymentSummary` describing
@@ -495,12 +493,13 @@ fn prepare_payment(
     // worth of lovelace into change in that case.
     let change_must_exist = !change_assets.is_empty();
 
-    let (final_fee, final_change) = match total_in_lovelace.checked_sub(lovelace + real_fee) {
+    // L-1 audit fix: checked_add for the inner sum so the outer
+    // checked_sub is fully defensive against u64 overflow.
+    let outflow = lovelace
+        .checked_add(real_fee)
+        .ok_or_else(|| WalletError::Derivation("lovelace + fee overflow".into()))?;
+    let (final_fee, final_change) = match total_in_lovelace.checked_sub(outflow) {
         Some(c) if c >= params.min_utxo_lovelace || change_must_exist => {
-            // change_must_exist + c < min_utxo: caller didn't bring
-            // enough ADA to support a token-bearing change output.
-            // Surface a clearer error than letting the chain reject
-            // the tx for a sub-min output.
             if change_must_exist && c < params.min_utxo_lovelace {
                 return Err(WalletError::Derivation(format!(
                     "insufficient ADA for token-bearing change output: change={c} lovelace, min={}",
@@ -510,7 +509,12 @@ fn prepare_payment(
             (real_fee, c)
         }
         // ADA-only path with sub-min change — fold into fee.
-        Some(c) => (real_fee + c, 0),
+        Some(c) => (
+            real_fee
+                .checked_add(c)
+                .ok_or_else(|| WalletError::Derivation("fee + change overflow".into()))?,
+            0,
+        ),
         None => {
             return Err(WalletError::Derivation(format!(
                 "insufficient funds for fee: total_in={total_in_lovelace} lovelace={lovelace} fee={real_fee}"
@@ -536,28 +540,31 @@ fn prepare_payment(
 
     // Re-shape the asset maps back into Vec<AssetSpec> for the
     // summary — easier for callers to display than a BTreeMap.
+    // L-4 audit fix: replaced .expect() with proper error
+    // propagation. Logic-bug paths (we built the key) become
+    // typed errors instead of process-level panics.
     let send_assets_vec: Vec<AssetSpec> = target_assets
         .iter()
         .map(|(k, v)| {
-            let (p, n) = split_asset_key(k).expect("we built this key");
-            AssetSpec {
+            let (p, n) = split_asset_key(k)?;
+            Ok::<AssetSpec, WalletError>(AssetSpec {
                 policy_id_hex: p.to_string(),
                 asset_name_hex: n.to_string(),
                 quantity: *v,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     let change_assets_vec: Vec<AssetSpec> = change_assets
         .iter()
         .map(|(k, v)| {
-            let (p, n) = split_asset_key(k).expect("we built this key");
-            AssetSpec {
+            let (p, n) = split_asset_key(k)?;
+            Ok::<AssetSpec, WalletError>(AssetSpec {
                 policy_id_hex: p.to_string(),
                 asset_name_hex: n.to_string(),
                 quantity: *v,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
 
     let summary = PaymentSummary {
         tx_hash: hex_encode(&built.tx_hash.0),

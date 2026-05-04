@@ -33,10 +33,11 @@ use pallas_addresses::{
     Network as PallasNetwork, ShelleyAddress, ShelleyDelegationPart, ShelleyPaymentPart,
 };
 use thiserror::Error;
-use zeroize::ZeroizeOnDrop;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 pub mod cip68;
 pub mod derive;
+pub mod inspect;
 pub mod metadata;
 pub mod mint;
 pub mod plutus;
@@ -47,6 +48,7 @@ pub use cip68::{
     build_cip68_datum_cbor, ft_asset_name, ref_nft_asset_name, user_nft_asset_name,
 };
 pub use derive::{derive_payment_key, derive_stake_key, PaymentKey, StakeKey};
+pub use inspect::{summarize_tx, AssetEntry, CertificateSummary, MintEntry, OutputSummary, TxSummary};
 // Stake address derivation lives directly on StakeKey — exported above.
 pub use metadata::{build_cip25_aux_data, CIP25_LABEL};
 pub use mint::{
@@ -95,6 +97,27 @@ pub struct Mnemonic {
 }
 
 impl Mnemonic {
+    /// Generate a fresh 24-word mnemonic from the system random source.
+    /// Returns the typed [`Mnemonic`] (entropy stored, zeroized on drop)
+    /// **and** the phrase string for one-time display to the user.
+    /// The phrase is wrapped in [`Zeroizing`] so the caller doesn't
+    /// have to remember to wipe it.
+    pub fn generate() -> Result<(Self, Zeroizing<String>), WalletError> {
+        let bip = Bip39Mnemonic::generate_in(Language::English, 24)
+            .map_err(|e| WalletError::InvalidMnemonic(format!("generate failed: {e}")))?;
+        // bip39's Display impl emits the space-separated phrase. Pull
+        // it out into our own owned + zeroized string before bip drops.
+        let phrase = Zeroizing::new(bip.to_string());
+        let entropy_vec = bip.to_entropy();
+        let entropy: [u8; 32] = entropy_vec.try_into().map_err(|v: Vec<u8>| {
+            WalletError::InvalidMnemonic(format!(
+                "expected 32 entropy bytes for 24-word mnemonic, got {}",
+                v.len()
+            ))
+        })?;
+        Ok((Self { entropy }, phrase))
+    }
+
     /// Parse a 24-word English mnemonic, validating word count + checksum.
     /// Drops the source phrase reference immediately after extracting
     /// entropy.
@@ -143,6 +166,11 @@ impl Mnemonic {
         pbkdf2(&mut hmac, &self.entropy, 4096, &mut xprv_bytes);
 
         let xprv = XPrv::normalize_bytes_force3rd(xprv_bytes);
+        // `xprv_bytes` was moved into normalize_bytes_force3rd, but
+        // the stack slot can still hold a copy depending on calling
+        // conventions / inlining. Defensive zeroize.
+        // (M-1 audit fix.)
+        xprv_bytes.zeroize();
         Ok(RootKey { xprv })
     }
 }
@@ -267,6 +295,25 @@ mod tests {
         let m = Mnemonic::from_phrase(ABANDON_ART).expect("valid mnemonic");
         // 24 abandon-mostly words → entropy is all zeros.
         assert_eq!(m.entropy, [0u8; 32]);
+    }
+
+    #[test]
+    fn generate_produces_24_word_phrase() {
+        let (mnemonic, phrase) = Mnemonic::generate().expect("generate");
+        assert_eq!(phrase.split_whitespace().count(), 24);
+        // Round-trip: re-parse the generated phrase, confirm we land on
+        // the same entropy.
+        let reparsed = Mnemonic::from_phrase(&phrase).expect("re-parse own output");
+        assert_eq!(reparsed.entropy, mnemonic.entropy);
+    }
+
+    #[test]
+    fn generate_produces_distinct_phrases() {
+        let (a, _phrase_a) = Mnemonic::generate().unwrap();
+        let (b, _phrase_b) = Mnemonic::generate().unwrap();
+        // Astronomically unlikely to collide; if this ever fails the
+        // RNG source is broken.
+        assert_ne!(a.entropy, b.entropy);
     }
 
     #[test]

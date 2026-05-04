@@ -28,6 +28,7 @@ use pallas_crypto::key::ed25519::SecretKeyExtended;
 use pallas_primitives::conway::{Tx, VKeyWitness};
 use pallas_primitives::Fragment;
 use pallas_traverse::ComputeHash;
+use zeroize::Zeroize;
 
 use crate::{PaymentKey, WalletError};
 
@@ -46,9 +47,13 @@ pub fn add_witness(
     // encoder).
     let body_hash = tx.transaction_body.compute_hash();
 
-    let extended_bytes: [u8; 64] = payment_key.xprv().extended_secret_key();
+    // M-1 audit fix: stack copy gets zeroized after from_bytes
+    // consumes it.
+    let mut extended_bytes: [u8; 64] = payment_key.xprv().extended_secret_key();
     let secret = SecretKeyExtended::from_bytes(extended_bytes)
-        .map_err(|e| WalletError::Derivation(format!("invalid extended secret: {e}")))?;
+        .map_err(|e| WalletError::Derivation(format!("invalid extended secret: {e}")));
+    extended_bytes.zeroize();
+    let secret = secret?;
     let signature = secret.sign(body_hash.as_ref());
     let pubkey = secret.public_key();
 
