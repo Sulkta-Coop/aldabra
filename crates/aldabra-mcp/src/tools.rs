@@ -298,7 +298,14 @@ pub struct Cip68NftArgs {
 }
 
 fn default_token_lovelace() -> u64 {
-    1_500_000
+    // 2.5 ADA — Babbage min-utxo for an inline-datum-bearing
+    // multi-asset output is ~1.79 ADA (depends on datum size).
+    // 1.5 was too low; 2.5 gives comfortable margin for typical
+    // CIP-68 metadata (~150 bytes). Larger metadata still requires
+    // the caller to override.
+    // Discovered preprod 2026-05-04 via
+    // BabbageOutputTooSmallUTxO chain rejection.
+    2_500_000
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
