@@ -1,9 +1,14 @@
-# Cargo workspace root for sulkta-wallet.
+# Cargo workspace root for aldabra.
 #
 # Three crates:
-#   wallet-core   — key derivation, signing, types, mnemonic handling
-#   wallet-chain  — pluggable chain backends (Koios, Ogmios). Trait-first.
-#   wallet-mcp    — binary; the MCP server, glues core+chain together.
+#   aldabra-core   — key derivation, signing, types, mnemonic handling
+#   aldabra-chain  — pluggable chain backends (Koios, Ogmios). Trait-first.
+#   aldabra-mcp    — binary; the MCP server, glues core+chain together.
+#
+# Named for the Aldabra giant tortoise (Aldabrachelys gigantea) — endemic
+# to the Aldabra atoll in the Seychelles, up to 250 kg, 150-year lifespan.
+# Long-lived, defended, slow but unstoppable. Fitting metaphor for a
+# wallet that holds your money.
 #
 # Workspace deps are pinned here so all three crates use the same versions.
 # Add a dep here, then reference it in each crate's Cargo.toml as
@@ -11,16 +16,16 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/wallet-core",
-    "crates/wallet-chain",
-    "crates/wallet-mcp",
+    "crates/aldabra-core",
+    "crates/aldabra-chain",
+    "crates/aldabra-mcp",
 ]
 
 [workspace.package]
 version = "0.0.1"
 edition = "2021"
 license-file = "LICENSE"
-repository = "http://192.168.0.5:3001/Sulkta-Coop/sulkta-wallet"
+repository = "http://192.168.0.5:3001/Sulkta-Coop/aldabra"
 authors = ["Cobb <cobb@sulkta.com>", "Kayos <kayos@sulkta.com>"]
 
 [workspace.dependencies]

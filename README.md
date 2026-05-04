@@ -1,4 +1,4 @@
-# sulkta-wallet
+# aldabra
 
 Rust-native Cardano lite wallet with an MCP-server interface — built
 for LLM-first usage (send, receive, mint, Plutus interaction).
@@ -25,20 +25,20 @@ Three crates in a Cargo workspace:
 
 | Crate | Responsibility |
 |---|---|
-| `wallet-core` | Pure crypto + types. Mnemonic → root key (CIP-3), root → payment + stake key (CIP-1852), address construction, signing. **No I/O, no network.** This is the security boundary. |
-| `wallet-chain` | Pluggable backends for chain queries. `ChainBackend` trait, with Koios as the phase-1 implementation. Ogmios + submission paths in phase 2. |
-| `wallet-mcp` | Binary. MCP server speaking stdio. Glues core + chain together, exposes tools to the LLM client. |
+| `aldabra-core` | Pure crypto + types. Mnemonic → root key (CIP-3), root → payment + stake key (CIP-1852), address construction, signing. **No I/O, no network.** This is the security boundary. |
+| `aldabra-chain` | Pluggable backends for chain queries. `ChainBackend` trait, with Koios as the phase-1 implementation. Ogmios + submission paths in phase 2. |
+| `aldabra-mcp` | Binary. MCP server speaking stdio. Glues core + chain together, exposes tools to the LLM client. |
 
 ```
             ┌─────────────────────────────┐
-LLM client  │       wallet-mcp (bin)      │  stdio
+LLM client  │       aldabra-mcp (bin)      │  stdio
 ─────────►  │   tool handlers, lifecycle  │  ────►
             └──────────┬──────────────────┘
                        │
               ┌────────┴────────┐
               ▼                 ▼
        ┌──────────────┐  ┌──────────────┐
-       │ wallet-core  │  │ wallet-chain │
+       │ aldabra-core  │  │ aldabra-chain │
        │ keys, sign   │  │ Koios/Ogmios │
        └──────────────┘  └──────────────┘
 ```
@@ -70,21 +70,21 @@ Phase 4:
 cargo build --release
 
 # Through crafting-table (preferred — validates the toolchain there)
-crafting-table build sulkta-wallet
+crafting-table build aldabra
 ```
 
 ## Run
 
 ```bash
 # Direct invocation (smoke test only — does nothing useful in phase 1)
-./target/release/sulkta-wallet
+./target/release/aldabra
 
 # As an MCP server registered with Claude Code:
 # add to ~/.claude.json:
-#   "sulkta-wallet": {
-#     "command": "/path/to/sulkta-wallet",
+#   "aldabra": {
+#     "command": "/path/to/aldabra",
 #     "env": {
-#       "SULKTA_WALLET_DATA": "/mnt/cache/appdata/sulkta-wallet"
+#       "ALDABRA_DATA": "/mnt/cache/appdata/aldabra"
 #     }
 #   }
 ```

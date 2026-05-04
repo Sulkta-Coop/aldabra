@@ -1,4 +1,4 @@
-# sulkta-wallet architecture notes
+# aldabra architecture notes
 
 Deeper design notes than the README. Read this before extending.
 
@@ -7,15 +7,15 @@ Deeper design notes than the README. Read this before extending.
 The three-crate split exists to keep the security-sensitive code
 auditable in isolation.
 
-- `wallet-core` — **no I/O.** Given a mnemonic + a derivation path,
+- `aldabra-core` — **no I/O.** Given a mnemonic + a derivation path,
   produces keys + addresses + signatures. Deterministic, no
   dependencies on tokio, reqwest, MCP, or anything that could
   introduce side channels. Easy to audit because it's narrow.
-- `wallet-chain` — **all the I/O lives here.** Trait-first so the MCP
+- `aldabra-chain` — **all the I/O lives here.** Trait-first so the MCP
   layer never knows whether it's talking to Koios, Ogmios, or a future
   backend. Future contributors swap implementations without touching
   the security-sensitive crate.
-- `wallet-mcp` — **the binary glue.** Owns process lifecycle, config
+- `aldabra-mcp` — **the binary glue.** Owns process lifecycle, config
   loading, MCP transport, tool registration, error mapping. The
   thinnest layer.
 
@@ -36,7 +36,7 @@ roughly in order:
    `--dry-run` flag for any state-changing tool.
 2. **Daemon process compromise.** If the wallet binary is exploited
    (e.g. via a malformed Koios response triggering memory corruption),
-   the keys are at risk. Mitigations: keep `wallet-core` narrow
+   the keys are at risk. Mitigations: keep `aldabra-core` narrow
    (smaller attack surface), zeroize on drop, future: drop
    privileges + seccomp the daemon.
 3. **Disk read.** The encrypted mnemonic on disk could be exfiltrated.
@@ -56,18 +56,18 @@ roughly in order:
 First run:
   user pastes mnemonic at interactive prompt
   ↓
-  wallet-mcp asks for an encryption passphrase
+  aldabra-mcp asks for an encryption passphrase
   ↓
   age-encrypt the mnemonic phrase
   ↓
-  write to $SULKTA_WALLET_DATA/mnemonic.age
+  write to $ALDABRA_DATA/mnemonic.age
   ↓
   derive RootKey, hold in RAM, zeroize the source phrase
   ↓
   daemon ready
 
 Subsequent runs:
-  read $SULKTA_WALLET_DATA/mnemonic.age
+  read $ALDABRA_DATA/mnemonic.age
   ↓
   prompt for passphrase
   ↓
@@ -114,7 +114,7 @@ phase-2 design is:
 2. Returns the unsigned CBOR + a one-line human summary ("send 100
    ADA to addr1xyz, fee 0.17 ADA, expected balance after: …").
 3. LLM relays the summary to Cobb, gets approval.
-4. Cobb runs a separate `sulkta-wallet-cold-sign` CLI on a different
+4. Cobb runs a separate `aldabra-cold-sign` CLI on a different
    box (offline laptop, cardano-signer, whatever) — paste the CBOR,
    approve, paste back the signed CBOR.
 5. `wallet.submit_signed_tx` takes the signed CBOR + submits.

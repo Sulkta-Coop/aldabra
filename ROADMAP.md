@@ -1,4 +1,4 @@
-# sulkta-wallet roadmap
+# aldabra roadmap
 
 Phased buildout. Each phase ships a usable increment + leaves the
 codebase in a state where Phase N+1 picks up cleanly.
@@ -9,12 +9,12 @@ codebase in a state where Phase N+1 picks up cleanly.
 end-to-end through the MCP transport.
 
 - [x] Cargo workspace
-- [x] Crate skeletons: `wallet-core`, `wallet-chain`, `wallet-mcp`
+- [x] Crate skeletons: `aldabra-core`, `aldabra-chain`, `aldabra-mcp`
 - [x] Type stubs + ZeroizeOnDrop scaffolding for keys
-- [ ] `wallet-core::Mnemonic::into_root_key` — real CIP-3 derivation via `pallas-crypto`
-- [ ] `wallet-core::derive_base_address` — real CIP-1852 + bech32
-- [ ] `wallet-chain::KoiosClient::get_utxos` — real `reqwest` to `/address_utxos`
-- [ ] `wallet-chain::KoiosClient::get_balance`
+- [ ] `aldabra-core::Mnemonic::into_root_key` — real CIP-3 derivation via `pallas-crypto`
+- [ ] `aldabra-core::derive_base_address` — real CIP-1852 + bech32
+- [ ] `aldabra-chain::KoiosClient::get_utxos` — real `reqwest` to `/address_utxos`
+- [ ] `aldabra-chain::KoiosClient::get_balance`
 - [ ] Interactive mnemonic bootstrap CLI: paste once, age-encrypt to disk
 - [ ] On-startup decryption — single passphrase prompt, derived key in
       RAM only
@@ -30,8 +30,8 @@ a Koios query.**
 
 **Goal:** the wallet can spend.
 
-- [ ] `wallet-chain::ChainBackend::submit_tx` — POST CBOR to Koios `/submittx`
-- [ ] `wallet-chain::tx_status` — poll `/tx_info`
+- [ ] `aldabra-chain::ChainBackend::submit_tx` — POST CBOR to Koios `/submittx`
+- [ ] `aldabra-chain::tx_status` — poll `/tx_info`
 - [ ] Build + sign ADA-only payment via `pallas-txbuilder`
 - [ ] MCP tool `wallet.send` with `to_address`, `lovelace` args
 - [ ] MCP tool `wallet.tx_status` with `tx_hash` arg

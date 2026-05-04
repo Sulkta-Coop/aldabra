@@ -1,4 +1,4 @@
-# wallet-chain — pluggable backends for chain queries.
+# aldabra-chain — pluggable backends for chain queries.
 #
 # A `ChainBackend` trait abstracts over Koios (HTTPS), Ogmios (WS/HTTP),
 # or any future option. Phase 1 ships with a Koios implementation since
@@ -7,7 +7,7 @@
 # Submission paths land in phase 2. Read-only queries first.
 
 [package]
-name = "wallet-chain"
+name = "aldabra-chain"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

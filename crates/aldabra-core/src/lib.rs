@@ -1,4 +1,4 @@
-//! sulkta-wallet core — keys, addresses, signing.
+//! aldabra core — keys, addresses, signing.
 //!
 //! This crate is the security boundary. Everything that touches private
 //! key material lives here, and only here. No I/O, no network, no MCP.

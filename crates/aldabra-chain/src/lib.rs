@@ -1,4 +1,4 @@
-//! sulkta-wallet chain backends — Koios first, Ogmios next.
+//! aldabra chain backends — Koios first, Ogmios next.
 //!
 //! Trait-first design: the MCP server depends on `ChainBackend`, not on
 //! a specific implementation. Swapping Koios → Ogmios is a config change.

@@ -1,4 +1,4 @@
-# wallet-mcp — the binary. MCP server speaking stdio that exposes
+# aldabra-mcp — the binary. MCP server speaking stdio that exposes
 # the wallet's tools to an LLM. Spawned as a subprocess from any MCP
 # client (Claude Code, OpenClaw, etc.).
 #
@@ -6,7 +6,7 @@
 # between core + chain crates.
 
 [package]
-name = "wallet-mcp"
+name = "aldabra-mcp"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
@@ -14,12 +14,12 @@ repository.workspace = true
 authors.workspace = true
 
 [[bin]]
-name = "sulkta-wallet"
+name = "aldabra"
 path = "src/main.rs"
 
 [dependencies]
-wallet-core = { path = "../wallet-core" }
-wallet-chain = { path = "../wallet-chain" }
+aldabra-core = { path = "../aldabra-core" }
+aldabra-chain = { path = "../aldabra-chain" }
 
 tokio = { workspace = true }
 anyhow = { workspace = true }

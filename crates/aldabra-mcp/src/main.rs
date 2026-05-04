@@ -1,4 +1,4 @@
-//! sulkta-wallet — MCP server entry point.
+//! aldabra — MCP server entry point.
 //!
 //! Speaks MCP over stdio. Any MCP client (Claude Code, OpenClaw, etc.)
 //! launches this as a subprocess and gets a wallet's worth of tools.
@@ -6,7 +6,7 @@
 //! ## Phase 1 tools
 //!
 //! - `wallet.address` — return the derived base address (placeholder
-//!   until wallet-core's CIP-1852 derivation lands)
+//!   until aldabra-core's CIP-1852 derivation lands)
 //! - `wallet.balance` — query balance via the configured chain backend
 //!
 //! ## Phase 2-4 tools (TODO)
@@ -34,7 +34,7 @@ async fn main() -> Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    tracing::info!("sulkta-wallet starting (phase 1 scaffold)");
+    tracing::info!("aldabra starting (phase 1 scaffold)");
 
     // TODO(phase 1):
     //   1. Load config (network, koios url, mnemonic path)
@@ -47,9 +47,9 @@ async fn main() -> Result<()> {
     // For now: a smoke-test print so the binary actually does something
     // when invoked manually (not through MCP).
     tracing::info!(
-        target_address = %wallet_core::derive_base_address(
+        target_address = %aldabra_core::derive_base_address(
             &dummy_root_key()?,
-            wallet_core::Network::Mainnet,
+            aldabra_core::Network::Mainnet,
             0,
             0,
         )?,
@@ -62,13 +62,13 @@ async fn main() -> Result<()> {
 /// Phase 1 only — produces a zero-bytes RootKey so the placeholder
 /// address derivation runs. Will be deleted once real mnemonic loading
 /// lands.
-fn dummy_root_key() -> Result<wallet_core::RootKey> {
+fn dummy_root_key() -> Result<aldabra_core::RootKey> {
     // Need a way to construct one from this crate without exposing
     // private fields. Phase 1: temporary public constructor on
-    // wallet-core, gated behind a #[cfg(test)] or feature flag and
+    // aldabra-core, gated behind a #[cfg(test)] or feature flag and
     // removed before phase 2.
     //
     // For tonight: this fn is a TODO marker — the smoke test won't
-    // actually run until we finish wallet-core::Mnemonic::into_root_key.
+    // actually run until we finish aldabra-core::Mnemonic::into_root_key.
     anyhow::bail!("phase 1 scaffold: real mnemonic loading not yet implemented")
 }
