@@ -1,0 +1,357 @@
+//! Stake datum + redeemer.
+//!
+//! Mirrors [`Agora.Stake`](https://github.com/Liqwid-Labs/agora/blob/master/agora/Agora/Stake.hs).
+//!
+//! On chain, each user's stake is one UTxO at the stakes script address
+//! holding:
+//!
+//! - The locked governance tokens (in the value).
+//! - A `StakeDatum` (inline datum) carrying owner / delegation / vote-locks.
+//! - A "stake state thread" token from the Agora stake-policy minting policy
+//!   (proves the UTxO is a real stake, not someone sending TRP to the
+//!   address by accident).
+//!
+//! This module is the type port + encode/decode only. Tx assembly lives
+//! in [`crate::builder`].
+
+use pallas_codec::utils::MaybeIndefArray;
+use pallas_primitives::PlutusData;
+
+use crate::agora::plutus_data::{as_array, as_bytes, as_constr, as_int, bytes, constr, int};
+use crate::error::{DaoError, DaoResult};
+
+/// Cardano credential — either a public-key hash or a script hash.
+///
+/// Mirrors `PlutusLedgerApi.V1.Credential.Credential`. Encoding:
+///
+/// - `PubKeyCredential pkh` → `Constr 0 [bytes pkh]`
+/// - `ScriptCredential sh`  → `Constr 1 [bytes sh]`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Credential {
+    PubKey(Vec<u8>),
+    Script(Vec<u8>),
+}
+
+impl Credential {
+    pub fn to_plutus_data(&self) -> PlutusData {
+        match self {
+            Credential::PubKey(h) => constr(0, vec![bytes(h)]),
+            Credential::Script(h) => constr(1, vec![bytes(h)]),
+        }
+    }
+
+    pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
+        let (idx, fields) = as_constr(pd)?;
+        if fields.len() != 1 {
+            return Err(DaoError::Datum(format!(
+                "Credential expects 1 field, got {}",
+                fields.len()
+            )));
+        }
+        let h = as_bytes(&fields[0])?;
+        match idx {
+            0 => Ok(Credential::PubKey(h)),
+            1 => Ok(Credential::Script(h)),
+            other => Err(DaoError::Datum(format!(
+                "Credential expects Constr 0 or 1, got {other}"
+            ))),
+        }
+    }
+}
+
+/// What the stake was used for.
+///
+/// Per `Agora.Stake.ProposalAction` — `makeIsDataIndexed` order:
+/// - `Created`             → `Constr 0 []`
+/// - `Voted tag time`      → `Constr 1 [int tag, int posix_time]`
+/// - `Cosigned`            → `Constr 2 []`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProposalAction {
+    Created,
+    Voted { result_tag: i64, posix_time: i64 },
+    Cosigned,
+}
+
+impl ProposalAction {
+    pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
+        Ok(match self {
+            ProposalAction::Created => constr(0, vec![]),
+            ProposalAction::Voted { result_tag, posix_time } => constr(
+                1,
+                vec![int(*result_tag as i128)?, int(*posix_time as i128)?],
+            ),
+            ProposalAction::Cosigned => constr(2, vec![]),
+        })
+    }
+
+    pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
+        let (idx, fields) = as_constr(pd)?;
+        Ok(match idx {
+            0 => {
+                if !fields.is_empty() {
+                    return Err(DaoError::Datum(
+                        "ProposalAction::Created expects 0 fields".into(),
+                    ));
+                }
+                ProposalAction::Created
+            }
+            1 => {
+                if fields.len() != 2 {
+                    return Err(DaoError::Datum(format!(
+                        "ProposalAction::Voted expects 2 fields, got {}",
+                        fields.len()
+                    )));
+                }
+                let result_tag = as_int(&fields[0])? as i64;
+                let posix_time = as_int(&fields[1])? as i64;
+                ProposalAction::Voted { result_tag, posix_time }
+            }
+            2 => {
+                if !fields.is_empty() {
+                    return Err(DaoError::Datum(
+                        "ProposalAction::Cosigned expects 0 fields".into(),
+                    ));
+                }
+                ProposalAction::Cosigned
+            }
+            other => {
+                return Err(DaoError::Datum(format!(
+                    "ProposalAction expects Constr 0/1/2, got {other}"
+                )))
+            }
+        })
+    }
+}
+
+/// One row in `StakeDatum.lockedBy`.
+///
+/// `ProposalLock { proposalId :: ProposalId, action :: ProposalAction }`
+/// → `Constr 0 [int proposal_id, action]` (ProductIsData encoding).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalLock {
+    pub proposal_id: i64,
+    pub action: ProposalAction,
+}
+
+impl ProposalLock {
+    pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
+        Ok(constr(
+            0,
+            vec![int(self.proposal_id as i128)?, self.action.to_plutus_data()?],
+        ))
+    }
+
+    pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
+        let (idx, fields) = as_constr(pd)?;
+        if idx != 0 || fields.len() != 2 {
+            return Err(DaoError::Datum(format!(
+                "ProposalLock expects Constr 0 [Int, ProposalAction], got Constr {idx} with {} fields",
+                fields.len()
+            )));
+        }
+        let proposal_id = as_int(&fields[0])? as i64;
+        let action = ProposalAction::from_plutus_data(&fields[1])?;
+        Ok(ProposalLock { proposal_id, action })
+    }
+}
+
+/// `StakeDatum` — the inline datum on a stake UTxO.
+///
+/// Encoding (ProductIsData → `Constr 0 [...]`):
+///
+/// `Constr 0 [int staked_amount, owner_credential, maybe_delegated_to, [proposal_locks...]]`
+///
+/// `Maybe Credential` encoding (Plutus `Maybe`):
+/// - `Just c`  → `Constr 0 [c]`
+/// - `Nothing` → `Constr 1 []`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StakeDatum {
+    /// Amount of governance token (TRP) locked. Voting weight.
+    pub staked_amount: i64,
+    /// Stake owner; only this credential may move/destroy this stake.
+    pub owner: Credential,
+    /// Optional: another credential allowed to vote with this stake.
+    pub delegated_to: Option<Credential>,
+    /// Active vote / cosign / create locks. Must be empty to deposit/withdraw.
+    pub locked_by: Vec<ProposalLock>,
+}
+
+impl StakeDatum {
+    pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
+        let delegated_pd = match &self.delegated_to {
+            Some(c) => constr(0, vec![c.to_plutus_data()]),
+            None => constr(1, vec![]),
+        };
+        let locks_pd: Vec<PlutusData> = self
+            .locked_by
+            .iter()
+            .map(|l| l.to_plutus_data())
+            .collect::<DaoResult<Vec<_>>>()?;
+        Ok(constr(
+            0,
+            vec![
+                int(self.staked_amount as i128)?,
+                self.owner.to_plutus_data(),
+                delegated_pd,
+                PlutusData::Array(MaybeIndefArray::Def(locks_pd)),
+            ],
+        ))
+    }
+
+    pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
+        let (idx, fields) = as_constr(pd)?;
+        if idx != 0 || fields.len() != 4 {
+            return Err(DaoError::Datum(format!(
+                "StakeDatum expects Constr 0 [Int, Credential, Maybe Credential, [ProposalLock]], \
+                got Constr {idx} with {} fields",
+                fields.len()
+            )));
+        }
+        let staked_amount = as_int(&fields[0])? as i64;
+        let owner = Credential::from_plutus_data(&fields[1])?;
+        let delegated_to = {
+            let (j, f) = as_constr(&fields[2])?;
+            match (j, f.len()) {
+                (0, 1) => Some(Credential::from_plutus_data(&f[0])?),
+                (1, 0) => None,
+                _ => {
+                    return Err(DaoError::Datum(format!(
+                        "Maybe<Credential> expects Constr 0[1] | 1[0], got Constr {j} with {} fields",
+                        f.len()
+                    )))
+                }
+            }
+        };
+        let locked_by = as_array(&fields[3])?
+            .iter()
+            .map(ProposalLock::from_plutus_data)
+            .collect::<DaoResult<Vec<_>>>()?;
+        Ok(StakeDatum {
+            staked_amount,
+            owner,
+            delegated_to,
+            locked_by,
+        })
+    }
+}
+
+/// `StakeRedeemer` — `makeIsDataIndexed` order:
+/// 0=DepositWithdraw 1=Destroy 2=PermitVote 3=RetractVotes
+/// 4=DelegateTo 5=ClearDelegate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StakeRedeemer {
+    /// Deposit (positive) or withdraw (negative) GT. Stake must be unlocked.
+    DepositWithdraw(i64),
+    /// Destroy the stake, returning all GT to the wallet. Must be unlocked.
+    Destroy,
+    /// Permit a vote to be added (used in conjunction with the Proposal-Vote
+    /// path; this redeemer goes on the stake input).
+    PermitVote,
+    /// Retract previously-cast votes from finished or in-progress proposals.
+    RetractVotes,
+    /// Delegate this stake's voting power to another credential.
+    DelegateTo(Credential),
+    /// Clear an existing delegation.
+    ClearDelegate,
+}
+
+impl StakeRedeemer {
+    pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
+        Ok(match self {
+            StakeRedeemer::DepositWithdraw(n) => constr(0, vec![int(*n as i128)?]),
+            StakeRedeemer::Destroy => constr(1, vec![]),
+            StakeRedeemer::PermitVote => constr(2, vec![]),
+            StakeRedeemer::RetractVotes => constr(3, vec![]),
+            StakeRedeemer::DelegateTo(c) => constr(4, vec![c.to_plutus_data()]),
+            StakeRedeemer::ClearDelegate => constr(5, vec![]),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pkh() -> Vec<u8> {
+        hex::decode("84d08bace7a5f23591d80e91dccd43fa3ea55a8d974f208842b6f2f3").unwrap()
+    }
+
+    #[test]
+    fn credential_round_trip() {
+        let c = Credential::PubKey(pkh());
+        let pd = c.to_plutus_data();
+        assert_eq!(Credential::from_plutus_data(&pd).unwrap(), c);
+
+        let s = Credential::Script(vec![0u8; 28]);
+        let pd = s.to_plutus_data();
+        assert_eq!(Credential::from_plutus_data(&pd).unwrap(), s);
+    }
+
+    #[test]
+    fn proposal_action_round_trip() {
+        for a in [
+            ProposalAction::Created,
+            ProposalAction::Voted {
+                result_tag: 0,
+                posix_time: 1_700_000_000_000,
+            },
+            ProposalAction::Cosigned,
+        ] {
+            let pd = a.to_plutus_data().unwrap();
+            assert_eq!(ProposalAction::from_plutus_data(&pd).unwrap(), a);
+        }
+    }
+
+    #[test]
+    fn stake_datum_round_trip_no_locks() {
+        let s = StakeDatum {
+            staked_amount: 50,
+            owner: Credential::PubKey(pkh()),
+            delegated_to: None,
+            locked_by: vec![],
+        };
+        let pd = s.to_plutus_data().unwrap();
+        assert_eq!(StakeDatum::from_plutus_data(&pd).unwrap(), s);
+    }
+
+    #[test]
+    fn stake_datum_round_trip_with_lock_and_delegation() {
+        let s = StakeDatum {
+            staked_amount: 100,
+            owner: Credential::PubKey(pkh()),
+            delegated_to: Some(Credential::PubKey(vec![0xaa; 28])),
+            locked_by: vec![
+                ProposalLock {
+                    proposal_id: 1,
+                    action: ProposalAction::Voted {
+                        result_tag: 0,
+                        posix_time: 1_700_000_000_000,
+                    },
+                },
+                ProposalLock {
+                    proposal_id: 2,
+                    action: ProposalAction::Created,
+                },
+            ],
+        };
+        let pd = s.to_plutus_data().unwrap();
+        assert_eq!(StakeDatum::from_plutus_data(&pd).unwrap(), s);
+    }
+
+    #[test]
+    fn stake_redeemer_indices_match_make_is_data_indexed() {
+        let cases = [
+            (StakeRedeemer::DepositWithdraw(0), 0),
+            (StakeRedeemer::Destroy, 1),
+            (StakeRedeemer::PermitVote, 2),
+            (StakeRedeemer::RetractVotes, 3),
+            (StakeRedeemer::DelegateTo(Credential::PubKey(vec![0u8; 28])), 4),
+            (StakeRedeemer::ClearDelegate, 5),
+        ];
+        for (r, expected_idx) in cases {
+            let pd = r.to_plutus_data().unwrap();
+            let (idx, _) = as_constr(&pd).unwrap();
+            assert_eq!(idx, expected_idx, "{:?}", r);
+        }
+    }
+}

@@ -1,0 +1,115 @@
+//! Governor datum + redeemer.
+//!
+//! Mirrors [`Agora.Governor`](https://github.com/Liqwid-Labs/agora/blob/master/agora/Agora/Governor.hs).
+//!
+//! Each DAO has exactly one governor UTxO at its `governor_addr`. The
+//! GovernorDatum carries the DAO's parameters (thresholds, timings) and
+//! the proposal-id counter.
+
+use pallas_primitives::PlutusData;
+
+use crate::agora::plutus_data::{as_constr, as_int, constr, int};
+use crate::agora::proposal::{ProposalThresholds, ProposalTimingConfig};
+use crate::error::{DaoError, DaoResult};
+
+/// `GovernorDatum` — ProductIsData → `Constr 0 [...]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GovernorDatum {
+    pub proposal_thresholds: ProposalThresholds,
+    pub next_proposal_id: i64,
+    pub proposal_timings: ProposalTimingConfig,
+    /// `MaxTimeRangeWidth` newtype over POSIXTime — ms.
+    pub create_proposal_time_range_max_width: i64,
+    pub maximum_created_proposals_per_stake: i64,
+}
+
+impl GovernorDatum {
+    pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
+        Ok(constr(
+            0,
+            vec![
+                self.proposal_thresholds.to_plutus_data()?,
+                int(self.next_proposal_id as i128)?,
+                self.proposal_timings.to_plutus_data()?,
+                int(self.create_proposal_time_range_max_width as i128)?,
+                int(self.maximum_created_proposals_per_stake as i128)?,
+            ],
+        ))
+    }
+
+    pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
+        let (idx, fields) = as_constr(pd)?;
+        if idx != 0 || fields.len() != 5 {
+            return Err(DaoError::Datum(format!(
+                "GovernorDatum expects Constr 0 with 5 fields, got Constr {idx} with {}",
+                fields.len()
+            )));
+        }
+        Ok(GovernorDatum {
+            proposal_thresholds: ProposalThresholds::from_plutus_data(&fields[0])?,
+            next_proposal_id: as_int(&fields[1])? as i64,
+            proposal_timings: ProposalTimingConfig::from_plutus_data(&fields[2])?,
+            create_proposal_time_range_max_width: as_int(&fields[3])? as i64,
+            maximum_created_proposals_per_stake: as_int(&fields[4])? as i64,
+        })
+    }
+}
+
+/// `GovernorRedeemer` — EnumIsData (declaration order):
+/// 0=CreateProposal, 1=MintGATs, 2=MutateGovernor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GovernorRedeemer {
+    CreateProposal,
+    MintGATs,
+    MutateGovernor,
+}
+
+impl GovernorRedeemer {
+    pub fn to_plutus_data(self) -> PlutusData {
+        constr(self as u64, vec![])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn governor_datum_round_trip() {
+        let g = GovernorDatum {
+            proposal_thresholds: ProposalThresholds {
+                execute: 50,
+                create: 100,
+                to_voting: 100,
+                vote: 1,
+                cosign: 10,
+            },
+            next_proposal_id: 2,
+            proposal_timings: ProposalTimingConfig {
+                draft_time: 7 * 86400 * 1000,
+                voting_time: 7 * 86400 * 1000,
+                locking_time: 48 * 3600 * 1000,
+                executing_time: 24 * 3600 * 1000,
+                min_stake_voting_time: 60_000,
+                voting_time_range_max_width: 60_000,
+            },
+            create_proposal_time_range_max_width: 60_000,
+            maximum_created_proposals_per_stake: 3,
+        };
+        let pd = g.to_plutus_data().unwrap();
+        assert_eq!(GovernorDatum::from_plutus_data(&pd).unwrap(), g);
+    }
+
+    #[test]
+    fn governor_redeemer_indices() {
+        for (r, i) in [
+            (GovernorRedeemer::CreateProposal, 0u64),
+            (GovernorRedeemer::MintGATs, 1),
+            (GovernorRedeemer::MutateGovernor, 2),
+        ] {
+            let pd = r.to_plutus_data();
+            let (idx, _) = as_constr(&pd).unwrap();
+            assert_eq!(idx, i);
+        }
+    }
+}
