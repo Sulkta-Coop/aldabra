@@ -17,7 +17,7 @@ use pallas_codec::utils::{KeyValuePairs, MaybeIndefArray};
 use pallas_primitives::PlutusData;
 
 use crate::agora::plutus_data::{
-    as_array, as_constr, as_int, as_map, constr, int,
+    as_array, as_constr, as_int, as_map, as_product, constr, int, product,
 };
 use crate::agora::stake::Credential;
 use crate::error::{DaoError, DaoResult};
@@ -73,23 +73,21 @@ pub struct ProposalThresholds {
 
 impl ProposalThresholds {
     pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
-        Ok(constr(
-            0,
-            vec![
-                int(self.execute as i128)?,
-                int(self.create as i128)?,
-                int(self.to_voting as i128)?,
-                int(self.vote as i128)?,
-                int(self.cosign as i128)?,
-            ],
-        ))
+        // ProductIsData → Array.
+        Ok(product(vec![
+            int(self.execute as i128)?,
+            int(self.create as i128)?,
+            int(self.to_voting as i128)?,
+            int(self.vote as i128)?,
+            int(self.cosign as i128)?,
+        ]))
     }
 
     pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
-        let (idx, fields) = as_constr(pd)?;
-        if idx != 0 || fields.len() != 5 {
+        let fields = as_product(pd)?;
+        if fields.len() != 5 {
             return Err(DaoError::Datum(format!(
-                "ProposalThresholds expects Constr 0 with 5 fields, got Constr {idx} with {}",
+                "ProposalThresholds expects Array with 5 fields, got {}",
                 fields.len()
             )));
         }
@@ -120,24 +118,21 @@ pub struct ProposalTimingConfig {
 
 impl ProposalTimingConfig {
     pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
-        Ok(constr(
-            0,
-            vec![
-                int(self.draft_time as i128)?,
-                int(self.voting_time as i128)?,
-                int(self.locking_time as i128)?,
-                int(self.executing_time as i128)?,
-                int(self.min_stake_voting_time as i128)?,
-                int(self.voting_time_range_max_width as i128)?,
-            ],
-        ))
+        Ok(product(vec![
+            int(self.draft_time as i128)?,
+            int(self.voting_time as i128)?,
+            int(self.locking_time as i128)?,
+            int(self.executing_time as i128)?,
+            int(self.min_stake_voting_time as i128)?,
+            int(self.voting_time_range_max_width as i128)?,
+        ]))
     }
 
     pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
-        let (idx, fields) = as_constr(pd)?;
-        if idx != 0 || fields.len() != 6 {
+        let fields = as_product(pd)?;
+        if fields.len() != 6 {
             return Err(DaoError::Datum(format!(
-                "ProposalTimingConfig expects Constr 0 with 6 fields, got Constr {idx} with {}",
+                "ProposalTimingConfig expects Array with 6 fields, got {}",
                 fields.len()
             )));
         }
@@ -203,26 +198,23 @@ impl ProposalDatum {
             .iter()
             .map(|c| c.to_plutus_data())
             .collect();
-        Ok(constr(
-            0,
-            vec![
-                int(self.proposal_id as i128)?,
-                self.effects_raw.clone(),
-                self.status.to_plutus_data(),
-                PlutusData::Array(MaybeIndefArray::Def(cosigners_pd)),
-                self.thresholds.to_plutus_data()?,
-                self.votes.to_plutus_data()?,
-                self.timing_config.to_plutus_data()?,
-                int(self.starting_time as i128)?,
-            ],
-        ))
+        Ok(product(vec![
+            int(self.proposal_id as i128)?,
+            self.effects_raw.clone(),
+            self.status.to_plutus_data(),
+            PlutusData::Array(MaybeIndefArray::Indef(cosigners_pd)),
+            self.thresholds.to_plutus_data()?,
+            self.votes.to_plutus_data()?,
+            self.timing_config.to_plutus_data()?,
+            int(self.starting_time as i128)?,
+        ]))
     }
 
     pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
-        let (idx, fields) = as_constr(pd)?;
-        if idx != 0 || fields.len() != 8 {
+        let fields = as_product(pd)?;
+        if fields.len() != 8 {
             return Err(DaoError::Datum(format!(
-                "ProposalDatum expects Constr 0 with 8 fields, got Constr {idx} with {}",
+                "ProposalDatum expects Array with 8 fields, got {}",
                 fields.len()
             )));
         }
@@ -241,6 +233,12 @@ impl ProposalDatum {
         })
     }
 }
+
+/// Test if `as_constr` is the right call (sum type) vs `as_product` (record).
+/// Documented for new contributors — Plutarch's two encoding shapes look
+/// identical from the Rust struct side but produce very different CBOR.
+#[allow(dead_code)]
+fn _shape_dispatch_doc() {}
 
 /// `ProposalRedeemer` — `makeIsDataIndexed`:
 /// 0=Vote ResultTag, 1=Cosign, 2=UnlockStake, 3=AdvanceProposal.

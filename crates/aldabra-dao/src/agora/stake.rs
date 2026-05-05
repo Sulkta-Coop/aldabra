@@ -17,7 +17,9 @@
 use pallas_codec::utils::MaybeIndefArray;
 use pallas_primitives::PlutusData;
 
-use crate::agora::plutus_data::{as_array, as_bytes, as_constr, as_int, bytes, constr, int};
+use crate::agora::plutus_data::{
+    as_array, as_bytes, as_constr, as_int, as_product, bytes, constr, int, product,
+};
 use crate::error::{DaoError, DaoResult};
 
 /// Cardano credential — either a public-key hash or a script hash.
@@ -135,17 +137,18 @@ pub struct ProposalLock {
 
 impl ProposalLock {
     pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
-        Ok(constr(
-            0,
-            vec![int(self.proposal_id as i128)?, self.action.to_plutus_data()?],
-        ))
+        // ProductIsData → CBOR Array, NOT Constr 0.
+        Ok(product(vec![
+            int(self.proposal_id as i128)?,
+            self.action.to_plutus_data()?,
+        ]))
     }
 
     pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
-        let (idx, fields) = as_constr(pd)?;
-        if idx != 0 || fields.len() != 2 {
+        let fields = as_product(pd)?;
+        if fields.len() != 2 {
             return Err(DaoError::Datum(format!(
-                "ProposalLock expects Constr 0 [Int, ProposalAction], got Constr {idx} with {} fields",
+                "ProposalLock expects Array [Int, ProposalAction], got {} fields",
                 fields.len()
             )));
         }
@@ -178,6 +181,9 @@ pub struct StakeDatum {
 
 impl StakeDatum {
     pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
+        // `Maybe Credential` is a sum type → Constr-encoded.
+        // `Credential` itself is a sum type → Constr-encoded.
+        // The outer StakeDatum is a record → ProductIsData (Array).
         let delegated_pd = match &self.delegated_to {
             Some(c) => constr(0, vec![c.to_plutus_data()]),
             None => constr(1, vec![]),
@@ -187,23 +193,20 @@ impl StakeDatum {
             .iter()
             .map(|l| l.to_plutus_data())
             .collect::<DaoResult<Vec<_>>>()?;
-        Ok(constr(
-            0,
-            vec![
-                int(self.staked_amount as i128)?,
-                self.owner.to_plutus_data(),
-                delegated_pd,
-                PlutusData::Array(MaybeIndefArray::Def(locks_pd)),
-            ],
-        ))
+        Ok(product(vec![
+            int(self.staked_amount as i128)?,
+            self.owner.to_plutus_data(),
+            delegated_pd,
+            PlutusData::Array(MaybeIndefArray::Indef(locks_pd)),
+        ]))
     }
 
     pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
-        let (idx, fields) = as_constr(pd)?;
-        if idx != 0 || fields.len() != 4 {
+        let fields = as_product(pd)?;
+        if fields.len() != 4 {
             return Err(DaoError::Datum(format!(
-                "StakeDatum expects Constr 0 [Int, Credential, Maybe Credential, [ProposalLock]], \
-                got Constr {idx} with {} fields",
+                "StakeDatum expects Array [Int, Credential, Maybe Credential, [ProposalLock]], \
+                got {} fields",
                 fields.len()
             )));
         }

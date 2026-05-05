@@ -33,6 +33,35 @@ pub fn constr(index: u64, fields: Vec<PlutusData>) -> PlutusData {
     })
 }
 
+/// Encode a Plutarch `ProductIsData` record — a CBOR Array, NOT a `Constr 0`.
+///
+/// **Important:** Plutarch optimizes record encodings via the `ProductIsData`
+/// pattern, which serializes as a plain CBOR list of fields rather than the
+/// generic-derived `Constr 0 [...]`. Verified against the live Sulkta
+/// GovernorDatum UTxO 2026-05-05: outer wire bytes start `9f9f...` (indefinite
+/// array of indefinite arrays) — i.e. arrays, not the `d8 79` Constr-121 tag.
+///
+/// We emit indefinite-length arrays to match Plutarch's wire output. Both
+/// definite and indefinite are accepted on decode (see [`as_array`]).
+///
+/// All Agora product datums use this encoding:
+///   - StakeDatum, ProposalLock
+///   - ProposalDatum, ProposalThresholds, ProposalTimingConfig
+///   - GovernorDatum
+///
+/// Sum-type variants (Credential, ProposalAction, redeemers, ProposalStatus)
+/// keep [`constr`] encoding — their derives are `makeIsDataIndexed` or
+/// `EnumIsData`, both of which produce `Constr i [...]`.
+pub fn product(fields: Vec<PlutusData>) -> PlutusData {
+    PlutusData::Array(MaybeIndefArray::Indef(fields))
+}
+
+/// Decode a `ProductIsData` record back into its field list. Alias for
+/// [`as_array`]; the separate name documents intent at call sites.
+pub fn as_product(pd: &PlutusData) -> DaoResult<&Vec<PlutusData>> {
+    as_array(pd)
+}
+
 /// Encode a non-negative integer as PlutusData::BigInt.
 ///
 /// Agora uses `Integer` everywhere, but in practice all our numbers
