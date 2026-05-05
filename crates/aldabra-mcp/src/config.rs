@@ -25,9 +25,20 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// Hard cap on outbound `wallet.send` lovelace. Tools must
     /// reject sends above this unless the caller passes `force=true`.
-    /// Default 100 ADA (100_000_000 lovelace). Override via TOML or
+    /// Default is network-aware: mainnet 10 ADA (real value, tighter
+    /// blast radius), preprod/preview 100 tADA (test ADA is
+    /// faucet-replaceable). Override via TOML or
     /// `ALDABRA_MAX_SEND_LOVELACE`.
     pub max_send_lovelace: u64,
+}
+
+/// Network-aware default for `max_send_lovelace`. See the docstring on
+/// `Config::max_send_lovelace`.
+fn default_max_send_for(network: Network) -> u64 {
+    match network {
+        Network::Mainnet => 10_000_000,
+        Network::Preview | Network::Preprod => 100_000_000,
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -146,7 +157,9 @@ impl Config {
                 var: "ALDABRA_MAX_SEND_LOVELACE",
                 value: s,
             })?,
-            Err(_) => file_cfg.max_send_lovelace.unwrap_or(100_000_000),
+            Err(_) => file_cfg
+                .max_send_lovelace
+                .unwrap_or_else(|| default_max_send_for(network)),
         };
 
         Ok(Self {
@@ -206,5 +219,19 @@ mod tests {
         assert!(default_koios_for(Network::Mainnet).contains("api.koios.rest"));
         assert!(default_koios_for(Network::Preprod).contains("preprod.koios.rest"));
         assert!(default_koios_for(Network::Preview).contains("preview.koios.rest"));
+    }
+
+    #[test]
+    fn mainnet_default_max_send_is_tighter() {
+        // Mainnet handles real value, so the default cap is 10 ADA.
+        // Preprod/preview are faucet-replaceable, so 100 (t)ADA is fine.
+        assert_eq!(default_max_send_for(Network::Mainnet), 10_000_000);
+        assert_eq!(default_max_send_for(Network::Preprod), 100_000_000);
+        assert_eq!(default_max_send_for(Network::Preview), 100_000_000);
+        assert!(
+            default_max_send_for(Network::Mainnet)
+                < default_max_send_for(Network::Preprod),
+            "mainnet default must be strictly tighter than preprod"
+        );
     }
 }

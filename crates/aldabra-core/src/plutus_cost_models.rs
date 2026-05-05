@@ -1,5 +1,17 @@
-// Conway-era preprod Plutus V3 cost model, epoch 286 (2026-05).
-// 297 params. Pull fresh via koios epoch_params after major hard forks.
+// Conway-era Plutus V3 cost model, 297 params. Snapshot from preprod
+// epoch 286 (2026-05) but **identical to mainnet epoch 629** —
+// confirmed 2026-05-04 by parallel Koios `epoch_params` fetch from
+// `api.koios.rest` and `preprod.koios.rest`. Cost models are
+// protocol-version parameters, not network parameters; they only
+// diverge if a network does an experimental hard fork off-cycle.
+//
+// Used by both preprod and mainnet Plutus paths today. Re-snapshot
+// from mainnet Koios after any major hard fork. If preprod and
+// mainnet ever diverge, split into two constants and select by
+// `Network`.
+//
+// Naming kept as `_PREPROD` for git churn reasons; treat as
+// "current Plutus V3 protocol parameters."
 pub const PLUTUS_V3_COST_MODEL_PREPROD: [i64; 297] = [
     100788, 420, 1, 1, 1000, 173, 0, 1,
     1000, 59957, 4, 1, 11183, 32, 201305, 8356,
