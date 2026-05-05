@@ -41,6 +41,7 @@ pub mod inspect;
 pub mod metadata;
 pub mod mint;
 pub mod plutus;
+pub mod plutus_cost_models;
 pub mod sign;
 pub mod stake;
 pub mod tx;

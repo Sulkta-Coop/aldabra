@@ -28,6 +28,7 @@
 use std::sync::Arc;
 
 use aldabra_chain::{ChainBackend, KoiosClient};
+use aldabra_core::plutus_cost_models::PLUTUS_V3_COST_MODEL_PREPROD;
 use aldabra_core::{
     add_witness, build_signed_cip68_nft_mint, build_signed_mint_with_metadata,
     build_signed_payment_with_assets, build_signed_plutus_spend, build_signed_stake_delegation,
@@ -821,6 +822,13 @@ impl WalletService {
             lovelace: locked_lovelace,
         };
 
+        // Plutus paths require the V3 cost model so the chain can
+        // verify script_data_hash. Hardcoded preprod value from
+        // koios epoch_params; future improvement is pulling fresh
+        // from the chain on each call. (PLUTUS-4 audit fix.)
+        let mut params = ProtocolParams::default();
+        params.plutus_v3_cost_model = Some(PLUTUS_V3_COST_MODEL_PREPROD.to_vec());
+
         let cbor = build_signed_plutus_spend(
             &self.inner.payment_key,
             self.inner.network,
@@ -834,7 +842,7 @@ impl WalletService {
             &payout_address,
             payout_lovelace,
             budget,
-            &ProtocolParams::default(),
+            &params,
         )
         .map_err(|e| format!("build/sign plutus spend: {e}"))?;
 

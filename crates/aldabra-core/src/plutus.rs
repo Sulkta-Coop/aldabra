@@ -138,39 +138,75 @@ pub fn build_signed_plutus_spend(
     let payout_addr = parse_address(payout_address_bech32)?;
     let network_id = network_id_for(network);
 
-    // Pick collateral — largest UTXO ≥ 5 ADA.
-    let mut sorted: Vec<InputUtxo> = available_utxos.to_vec();
-    sorted.sort_by(|a, b| b.lovelace.cmp(&a.lovelace));
-    let collateral = sorted
+    // PLUTUS-2 audit fix: collateral MUST be ADA-only (chain rejects
+    // collateral inputs that carry native assets).
+    let mut ada_only: Vec<InputUtxo> = available_utxos
+        .iter()
+        .filter(|u| u.assets.is_empty())
+        .cloned()
+        .collect();
+    ada_only.sort_by(|a, b| b.lovelace.cmp(&a.lovelace));
+
+    // Pick collateral — largest ADA-only UTXO ≥ 5 ADA.
+    let collateral = ada_only
         .iter()
         .find(|u| u.lovelace >= MIN_COLLATERAL_LOVELACE)
         .ok_or_else(|| {
             WalletError::Derivation(format!(
-                "no wallet UTXO ≥ {} lovelace available for collateral",
+                "no ADA-only wallet UTXO ≥ {} lovelace available for collateral",
                 MIN_COLLATERAL_LOVELACE
             ))
         })?
         .clone();
 
-    // Total inputs = locked + collateral (collateral acts as a
-    // regular input on the happy path; on script failure the chain
-    // consumes only collateral and the rest of the tx is rolled back).
-    let total_in = locked.lovelace.saturating_add(collateral.lovelace);
+    // PLUTUS-1 audit fix: collateral is NOT consumed on the happy
+    // path — it's only seized if the script fails. So we need a
+    // SEPARATE regular input to fund payout + fee + change.
+    //
+    // Pick the next-largest ADA-only UTXO that's not the collateral.
+    // Could ease this constraint (use any ADA-only UTXO of sufficient
+    // size) but largest-first matches the rest of the wallet's
+    // selection ergonomics.
+    let funding = ada_only
+        .iter()
+        .find(|u| {
+            !(u.tx_hash_hex == collateral.tx_hash_hex
+                && u.output_index == collateral.output_index)
+        })
+        .cloned()
+        .ok_or_else(|| {
+            WalletError::Derivation(
+                "need a SECOND ADA-only wallet UTXO to fund the spend (separate from collateral). \
+                 split a UTXO first or top up the wallet."
+                    .into(),
+            )
+        })?;
 
-    let fee_pass1: u64 = 1_000_000;
+    // Regular inputs (consumed on happy path): locked + funding.
+    // Collateral is held off-line and only consumed on script failure.
+    let total_in = locked.lovelace.saturating_add(funding.lovelace);
+
+    // PLUTUS-3 audit fix: Plutus tx fee = size_fee + ExUnits_fee.
+    // ExUnits dominates for typical scripts (~1.5 ADA at default budget).
+    let ex_fee = params.ex_units_fee(ex_units.mem, ex_units.steps);
+    let fee_pass1 = 1_000_000u64.saturating_add(ex_fee);
     let need = payout_lovelace
         .checked_add(fee_pass1)
         .and_then(|x| x.checked_add(params.min_utxo_lovelace))
         .ok_or_else(|| WalletError::Derivation("amount overflow".into()))?;
     if total_in < need {
         return Err(WalletError::Derivation(format!(
-            "insufficient lovelace for plutus spend: have {total_in}, need {need}"
+            "insufficient lovelace for plutus spend: have {total_in} (locked+funding), need {need}"
         )));
     }
 
     let locked_input = Input::new(
         parse_tx_hash(&locked.tx_hash_hex)?,
         locked.output_index as u64,
+    );
+    let funding_input = Input::new(
+        parse_tx_hash(&funding.tx_hash_hex)?,
+        funding.output_index as u64,
     );
     let collateral_input = Input::new(
         parse_tx_hash(&collateral.tx_hash_hex)?,
@@ -181,7 +217,10 @@ pub fn build_signed_plutus_spend(
                          change_lovelace: u64|
      -> Result<StagingTransaction, WalletError> {
         let mut staging = StagingTransaction::new();
+        // PLUTUS-1: locked + funding as regular inputs (both consumed
+        // on happy path); collateral as collateral_input only.
         staging = staging.input(locked_input.clone());
+        staging = staging.input(funding_input.clone());
         staging = staging.collateral_input(collateral_input.clone());
         staging = staging.output(Output::new(payout_addr.clone(), payout_lovelace));
         if change_lovelace > 0 {
@@ -199,11 +238,25 @@ pub fn build_signed_plutus_spend(
         if let Some(d) = witness_datum_cbor {
             staging = staging.datum(d.to_vec());
         }
+        // PLUTUS-4 audit fix: pallas-txbuilder only computes
+        // script_data_hash if language_view is set. Without it, the
+        // body's hash is None and the chain rejects with
+        // PPViewHashesDontMatch. PlutusV3 path requires a V3 cost
+        // model — caller-supplied via ProtocolParams.
+        if let Some(cost_model) = params.plutus_v3_cost_model.as_deref() {
+            if matches!(script_version, PlutusVersion::V3) {
+                staging = staging.language_view(
+                    script_version.to_script_kind(),
+                    cost_model.to_vec(),
+                );
+            }
+        }
         Ok(staging)
     };
 
+    // Pass 1 — placeholder fee, measure unsigned size.
     let change_pass1 = total_in
-        .checked_sub(payout_lovelace + fee_pass1)
+        .checked_sub(payout_lovelace.saturating_add(fee_pass1))
         .ok_or_else(|| {
             WalletError::Derivation("pass1: insufficient lovelace for plutus spend".into())
         })?;
@@ -213,16 +266,17 @@ pub fn build_signed_plutus_spend(
         .map_err(|e| WalletError::Derivation(format!("conway build (pass1): {e}")))?
         .tx_bytes
         .0;
-    // One witness for the body (payment key) + the redeemer's
-    // script_data_hash overhead is already in the unsigned size.
+    // 128 bytes overhead for the single VKey witness we'll add.
     let est_signed = (unsigned.len() as u64) + 128;
-    let real_fee = params.min_fee_for_size(est_signed);
+    // size fee + ExUnits fee.
+    let size_fee = params.min_fee_for_size(est_signed);
+    let real_fee = size_fee.saturating_add(ex_fee);
 
     let final_change = total_in
-        .checked_sub(payout_lovelace + real_fee)
+        .checked_sub(payout_lovelace.saturating_add(real_fee))
         .ok_or_else(|| {
             WalletError::Derivation(format!(
-                "insufficient funds for fee: total_in={total_in} payout={payout_lovelace} fee={real_fee}"
+                "insufficient funds for fee: total_in={total_in} payout={payout_lovelace} fee={real_fee} (size={size_fee} + ex={ex_fee})"
             ))
         })?;
     if final_change < params.min_utxo_lovelace {
@@ -311,6 +365,110 @@ mod tests {
     }
 
     #[test]
+    fn ex_units_fee_matches_known_values() {
+        // PLUTUS-3 audit fix: fee for default budget should be ~1.5 ADA.
+        let p = ProtocolParams::default();
+        let fee = p.ex_units_fee(DEFAULT_EX_UNITS.mem, DEFAULT_EX_UNITS.steps);
+        // 14M mem * 0.0577 + 10B steps * 7.21e-5
+        // = 807_800 + 721_000 = 1_528_800 lovelace
+        // ceil-rounding may bump by 1.
+        assert!(
+            (1_528_800..=1_528_802).contains(&fee),
+            "fee {} not in expected range ~1.529 ADA",
+            fee
+        );
+    }
+
+    #[test]
+    fn rejects_when_no_funding_input_separate_from_collateral() {
+        let payment = payment_from_canonical();
+        let change = change_address(Network::Preprod);
+        let payout = payout_address();
+        let locked = PlutusInput {
+            tx_hash_hex: "deadbeef".repeat(8),
+            output_index: 0,
+            lovelace: 50_000_000,
+        };
+        // Only ONE wallet UTXO — collateral pick consumes it; no
+        // separate funding UTXO available. PLUTUS-1 fix should
+        // reject with a clear error rather than building a tx that
+        // chain rejects.
+        let utxos = vec![InputUtxo {
+            tx_hash_hex: "cafebabe".repeat(8),
+            output_index: 0,
+            lovelace: 100_000_000,
+            assets: Default::default(),
+        }];
+        let err = build_signed_plutus_spend(
+            &payment,
+            Network::Preprod,
+            &locked,
+            PlutusVersion::V3,
+            &ALWAYS_TRUE_PLUTUS_V3_CBOR,
+            &UNIT_REDEEMER_CBOR,
+            None,
+            &utxos,
+            &change,
+            &payout,
+            10_000_000,
+            DEFAULT_EX_UNITS,
+            &ProtocolParams::default(),
+        )
+        .expect_err("expected a 'need second utxo' error");
+        match err {
+            WalletError::Derivation(m) => assert!(m.contains("SECOND")),
+            other => panic!("expected Derivation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_when_collateral_candidate_has_assets() {
+        let payment = payment_from_canonical();
+        let change = change_address(Network::Preprod);
+        let payout = payout_address();
+        let locked = PlutusInput {
+            tx_hash_hex: "deadbeef".repeat(8),
+            output_index: 0,
+            lovelace: 50_000_000,
+        };
+        // Largest UTXO has assets — must NOT be picked as collateral.
+        // No ADA-only UTXO ≥ 5 ADA → rejected.
+        let mut with_assets = InputUtxo {
+            tx_hash_hex: "cafebabe".repeat(8),
+            output_index: 0,
+            lovelace: 100_000_000,
+            assets: Default::default(),
+        };
+        with_assets.assets.insert("ee".repeat(28) + "deadbeef", 1);
+        let utxos = vec![with_assets];
+        let err = build_signed_plutus_spend(
+            &payment,
+            Network::Preprod,
+            &locked,
+            PlutusVersion::V3,
+            &ALWAYS_TRUE_PLUTUS_V3_CBOR,
+            &UNIT_REDEEMER_CBOR,
+            None,
+            &utxos,
+            &change,
+            &payout,
+            10_000_000,
+            DEFAULT_EX_UNITS,
+            &ProtocolParams::default(),
+        )
+        .expect_err("expected ADA-only collateral error");
+        match err {
+            WalletError::Derivation(m) => {
+                assert!(
+                    m.contains("ADA-only") || m.contains("collateral"),
+                    "expected ADA-only / collateral message, got: {m}"
+                )
+            }
+            other => panic!("expected Derivation, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn build_signed_plutus_spend_produces_cbor() {
         let payment = payment_from_canonical();
         let change = change_address(Network::Preprod);
@@ -321,13 +479,22 @@ mod tests {
             output_index: 0,
             lovelace: 50_000_000,
         };
-        // Wallet has one large UTXO usable as collateral.
-        let utxos = vec![InputUtxo {
-            tx_hash_hex: "cafebabe".repeat(8),
-            output_index: 0,
-            lovelace: 100_000_000,
-            assets: Default::default(),
-        }];
+        // PLUTUS-1+2 audit fix: spend path needs TWO ADA-only wallet
+        // UTXOs — one for collateral, one for funding.
+        let utxos = vec![
+            InputUtxo {
+                tx_hash_hex: "cafebabe".repeat(8),
+                output_index: 0,
+                lovelace: 100_000_000,
+                assets: Default::default(),
+            },
+            InputUtxo {
+                tx_hash_hex: "feedface".repeat(8),
+                output_index: 0,
+                lovelace: 50_000_000,
+                assets: Default::default(),
+            },
+        ];
 
         let cbor = build_signed_plutus_spend(
             &payment,
@@ -372,12 +539,20 @@ mod tests {
             lovelace: 50_000_000,
         };
         // No wallet UTXO ≥ 5 ADA.
-        let utxos = vec![InputUtxo {
-            tx_hash_hex: "cafebabe".repeat(8),
-            output_index: 0,
-            lovelace: 1_000_000,
-            assets: Default::default(),
-        }];
+        let utxos = vec![
+            InputUtxo {
+                tx_hash_hex: "cafebabe".repeat(8),
+                output_index: 0,
+                lovelace: 1_000_000,
+                assets: Default::default(),
+            },
+            InputUtxo {
+                tx_hash_hex: "feedface".repeat(8),
+                output_index: 0,
+                lovelace: 1_000_000,
+                assets: Default::default(),
+            },
+        ];
         let err = build_signed_plutus_spend(
             &payment,
             Network::Preprod,

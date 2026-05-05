@@ -56,7 +56,7 @@ use crate::{Network, PaymentKey, WalletError};
 /// here match Conway-era mainnet as of 2026-Q2; supply your own via
 /// [`ProtocolParams::from_koios_response`] (TODO) if you want
 /// chain-fresh values.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ProtocolParams {
     /// Per-byte fee coefficient (a). Mainnet: 44.
     pub min_fee_a: u64,
@@ -66,6 +66,19 @@ pub struct ProtocolParams {
     /// formula is `coins_per_utxo_byte * tx_out_size`; we use the
     /// 1 ADA floor as a safe over-approximation.
     pub min_utxo_lovelace: u64,
+    /// Plutus ExUnits price per memory unit, as numerator/denominator
+    /// rational. Conway era: 577 / 10000 = 0.0577 lovelace/mem.
+    pub price_mem_numerator: u64,
+    pub price_mem_denominator: u64,
+    /// Plutus ExUnits price per CPU step, as numerator/denominator.
+    /// Conway era: 721 / 10_000_000 = 7.21e-5 lovelace/step.
+    pub price_steps_numerator: u64,
+    pub price_steps_denominator: u64,
+    /// Plutus V3 cost model. Required when building Plutus spend
+    /// transactions so the chain can verify `script_data_hash`. If
+    /// `None`, Plutus paths skip script_data_hash and the chain will
+    /// reject with `PPViewHashesDontMatch`.
+    pub plutus_v3_cost_model: Option<Vec<i64>>,
 }
 
 impl Default for ProtocolParams {
@@ -74,15 +87,41 @@ impl Default for ProtocolParams {
             min_fee_a: 44,
             min_fee_b: 155_381,
             min_utxo_lovelace: 1_000_000,
+            price_mem_numerator: 577,
+            price_mem_denominator: 10_000,
+            price_steps_numerator: 721,
+            price_steps_denominator: 10_000_000,
+            // Plutus paths populate this from `plutus_cost_models::PLUTUS_V3_COST_MODEL_PREPROD`
+            // or fetched from `epoch_params`. None by default keeps
+            // the ada-only / mint paths zero-cost.
+            plutus_v3_cost_model: None,
         }
     }
 }
 
 impl ProtocolParams {
+    /// Linear size-based fee: `min_fee_a * tx_size + min_fee_b`.
     pub fn min_fee_for_size(&self, tx_size_bytes: u64) -> u64 {
         self.min_fee_a
             .saturating_mul(tx_size_bytes)
             .saturating_add(self.min_fee_b)
+    }
+
+    /// ExUnits execution cost in lovelace, ceiling-rounded per the
+    /// Conway protocol rules. Add this to `min_fee_for_size(...)` for
+    /// the total fee on a Plutus transaction.
+    /// (PLUTUS-3 audit fix.)
+    pub fn ex_units_fee(&self, mem: u64, steps: u64) -> u64 {
+        // ceil(mem * num / den)
+        let mem_cost = mem
+            .saturating_mul(self.price_mem_numerator)
+            .saturating_add(self.price_mem_denominator.saturating_sub(1))
+            / self.price_mem_denominator.max(1);
+        let step_cost = steps
+            .saturating_mul(self.price_steps_numerator)
+            .saturating_add(self.price_steps_denominator.saturating_sub(1))
+            / self.price_steps_denominator.max(1);
+        mem_cost.saturating_add(step_cost)
     }
 }
 
