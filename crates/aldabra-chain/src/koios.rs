@@ -145,6 +145,51 @@ impl KoiosClient {
             .await
             .map_err(|e| ChainError::Decode(e.to_string()))
     }
+
+    /// Generic POST that returns the raw JSON response as a `String` —
+    /// for the `chain_*` MCP passthrough tools where we don't want to
+    /// re-shape Koios's response into typed Rust structures. Caller
+    /// passes a serializable body (often `serde_json::json!({...})`)
+    /// and gets back the response body verbatim.
+    pub async fn post_raw_json<T: Serialize>(
+        &self,
+        path: &str,
+        body: &T,
+    ) -> Result<String, ChainError> {
+        self.http
+            .post(self.url(path))
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| ChainError::Network(e.to_string()))?
+            .error_for_status()
+            .map_err(|e| ChainError::Network(e.to_string()))?
+            .text()
+            .await
+            .map_err(|e| ChainError::Decode(e.to_string()))
+    }
+
+    /// Generic GET (with optional query string) that returns the raw
+    /// JSON response as a `String`. Used for Koios endpoints that
+    /// take filters as query params (`pool_list?ticker=eq.AHL`,
+    /// `epoch_params`, `tip`, etc.).
+    pub async fn get_raw_json(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<String, ChainError> {
+        self.http
+            .get(self.url(path))
+            .query(query)
+            .send()
+            .await
+            .map_err(|e| ChainError::Network(e.to_string()))?
+            .error_for_status()
+            .map_err(|e| ChainError::Network(e.to_string()))?
+            .text()
+            .await
+            .map_err(|e| ChainError::Decode(e.to_string()))
+    }
 }
 
 fn parse_u64(s: &str, field: &str) -> Result<u64, ChainError> {
