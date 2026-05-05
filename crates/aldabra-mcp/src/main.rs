@@ -134,6 +134,7 @@ async fn run() -> Result<()> {
         payment_key,
         stake_key,
         cfg.max_send_lovelace,
+        cfg.data_dir.clone(),
     );
     let server = service
         .serve(stdio())

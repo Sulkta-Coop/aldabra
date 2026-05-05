@@ -20,6 +20,15 @@ path = "src/main.rs"
 [dependencies]
 aldabra-core = { path = "../aldabra-core" }
 aldabra-chain = { path = "../aldabra-chain" }
+aldabra-dao = { path = "../aldabra-dao" }
+
+# Used directly in tools.rs to decode the wallet's bech32 address into a
+# payment-credential hash (so `dao_my_stake` can match against StakeDatum.owner).
+# Comes in transitively via aldabra-core too; declared here for clarity.
+pallas-addresses = { workspace = true }
+
+# `hex::encode` for rendering pkh/script-hash bytes in dao_* JSON output.
+hex = "0.4"
 
 tokio = { workspace = true }
 anyhow = { workspace = true }
