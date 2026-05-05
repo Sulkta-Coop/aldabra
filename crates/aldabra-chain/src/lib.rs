@@ -65,19 +65,16 @@ pub struct Balance {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum TxStatus {
-    /// Confirmed on-chain with a block height.
-    Confirmed {
-        block_height: u64,
-        epoch: Option<u64>,
-    },
-    /// Koios returned a record but no block_height — the tx is in
-    /// the chain backend's mempool but not yet in a confirmed block.
-    /// (L-3 audit fix: previously this case was lumped in with
-    /// Confirmed and rendered as `Confirmed { block_height: None }`,
-    /// which is misleading.)
+    /// Confirmed on-chain with `num_confirmations` blocks built on
+    /// top of it (1 = just landed, ~15 = practically final on
+    /// preprod, ≥3 stake-pool epochs = absolute finality on mainnet).
+    Confirmed { num_confirmations: u64 },
+    /// Koios's `/tx_status` returned a record for this tx but with
+    /// `num_confirmations: null` — the tx is known to the backend
+    /// (some node accepted it) but is not yet in a block.
     Pending,
-    /// Not seen by the chain backend (not in mempool, not confirmed,
-    /// possibly never submitted or rejected).
+    /// Not seen by the chain backend (not in any node's pool,
+    /// not confirmed, possibly never submitted or rejected).
     NotFound,
 }
 
