@@ -56,16 +56,23 @@ impl GovernorDatum {
 
 /// `GovernorRedeemer` — EnumIsData (declaration order):
 /// 0=CreateProposal, 1=MintGATs, 2=MutateGovernor.
+///
+/// **Encoded as plain Integer**, not `Constr i []` — same Plutarch
+/// `EnumIsData` pattern as `ProposalStatus` (verified against Sulkta's
+/// on-chain Proposal #0 status field). No on-chain governor-redeemer
+/// has been used yet to corroborate, but consistency with ProposalStatus
+/// is overwhelming evidence. If Phase 4a's first dao_proposal_create
+/// surfaces a mismatch, swap back to constr(self as u64, vec![]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GovernorRedeemer {
-    CreateProposal,
-    MintGATs,
-    MutateGovernor,
+    CreateProposal = 0,
+    MintGATs = 1,
+    MutateGovernor = 2,
 }
 
 impl GovernorRedeemer {
-    pub fn to_plutus_data(self) -> PlutusData {
-        constr(self as u64, vec![])
+    pub fn to_plutus_data(self) -> DaoResult<PlutusData> {
+        int(self as i128)
     }
 }
 
@@ -100,16 +107,16 @@ mod tests {
     }
 
     #[test]
-    fn governor_redeemer_indices() {
-        use crate::agora::plutus_data::as_constr;
-        for (r, i) in [
-            (GovernorRedeemer::CreateProposal, 0u64),
+    fn governor_redeemer_encodes_as_integer() {
+        // Per Plutarch EnumIsData (matches ProposalStatus shape verified
+        // on chain). Plain Integer, not Constr i [].
+        for (r, expected) in [
+            (GovernorRedeemer::CreateProposal, 0i128),
             (GovernorRedeemer::MintGATs, 1),
             (GovernorRedeemer::MutateGovernor, 2),
         ] {
-            let pd = r.to_plutus_data();
-            let (idx, _) = as_constr(&pd).unwrap();
-            assert_eq!(idx, i);
+            let pd = r.to_plutus_data().unwrap();
+            assert_eq!(as_int(&pd).unwrap(), expected, "{:?}", r);
         }
     }
 
