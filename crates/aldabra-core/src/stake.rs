@@ -24,9 +24,9 @@ use crate::{Network, PaymentKey, ProtocolParams, StakeKey, WalletError};
 /// Shelley). Refunded on deregistration.
 pub const STAKE_KEY_DEPOSIT_LOVELACE: u64 = 2_000_000;
 
-const WITNESS_OVERHEAD_BYTES: u64 = 128;
 /// Two witnesses (payment + stake) instead of just one — used for fee
-/// estimation when both keys sign.
+/// estimation. Both `register_first` paths sign with both keys, so the
+/// witness overhead is constant.
 const TWO_WITNESS_OVERHEAD_BYTES: u64 = 256;
 
 /// Decode a `pool1...` bech32 pool ID into a 28-byte Hash.
@@ -84,6 +84,7 @@ fn network_id_for(network: Network) -> u8 {
 ///
 /// The tx is signed by both the payment key (body witness) and the
 /// stake key (cert witness). Returned CBOR is ready for submission.
+#[allow(clippy::too_many_arguments)]
 pub fn build_signed_stake_delegation(
     payment_key: &PaymentKey,
     stake_key: &StakeKey,
@@ -129,7 +130,7 @@ pub fn build_signed_stake_delegation(
         .ok_or_else(|| WalletError::Derivation("amount overflow".into()))?;
 
     let mut sorted: Vec<InputUtxo> = available_utxos.to_vec();
-    sorted.sort_by(|a, b| b.lovelace.cmp(&a.lovelace));
+    sorted.sort_by_key(|u| std::cmp::Reverse(u.lovelace));
     let mut acc: u64 = 0;
     let mut selected: Vec<InputUtxo> = Vec::new();
     for u in sorted {
@@ -210,15 +211,9 @@ pub fn build_signed_stake_delegation(
         .map_err(|e| WalletError::Derivation(format!("conway build (pass1): {e}")))?
         .tx_bytes
         .0;
-    // Two witnesses for delegation: payment + stake. Fee estimate
-    // accounts for both.
-    let witness_overhead = if register_first {
-        TWO_WITNESS_OVERHEAD_BYTES
-    } else {
-        TWO_WITNESS_OVERHEAD_BYTES
-    };
-    let _ = WITNESS_OVERHEAD_BYTES; // silence unused if both branches use the two-witness constant
-    let est_signed = (unsigned.len() as u64) + witness_overhead;
+    // Both delegation cases sign with two witnesses (payment + stake);
+    // registration doesn't add a third.
+    let est_signed = (unsigned.len() as u64) + TWO_WITNESS_OVERHEAD_BYTES;
     let real_fee = params.min_fee_for_size(est_signed);
 
     let token_change = !input_assets.is_empty();

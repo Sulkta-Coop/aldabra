@@ -171,7 +171,7 @@ pub fn build_cip25_aux_data(
 }
 
 fn decode_hex(s: &str) -> Result<Vec<u8>, WalletError> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return Err(WalletError::Derivation("hex string odd length".into()));
     }
     let mut out = Vec::with_capacity(s.len() / 2);

@@ -826,8 +826,10 @@ impl WalletService {
         // verify script_data_hash. Hardcoded preprod value from
         // koios epoch_params; future improvement is pulling fresh
         // from the chain on each call. (PLUTUS-4 audit fix.)
-        let mut params = ProtocolParams::default();
-        params.plutus_v3_cost_model = Some(PLUTUS_V3_COST_MODEL_PREPROD.to_vec());
+        let params = ProtocolParams {
+            plutus_v3_cost_model: Some(PLUTUS_V3_COST_MODEL_PREPROD.to_vec()),
+            ..ProtocolParams::default()
+        };
 
         let cbor = build_signed_plutus_spend(
             &self.inner.payment_key,

@@ -191,7 +191,7 @@ fn parse_policy_id(hex_str: &str) -> Result<pallas_crypto::hash::Hash<28>, Walle
 }
 
 fn parse_asset_name(hex_str: &str) -> Result<Vec<u8>, WalletError> {
-    if hex_str.len() % 2 != 0 {
+    if !hex_str.len().is_multiple_of(2) {
         return Err(WalletError::Derivation(
             "asset_name hex must have even length".into(),
         ));
@@ -364,6 +364,7 @@ fn output_with_assets(
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_staging_with_fee(
     inputs: &[InputUtxo],
     to_addr: &PallasAddress,
@@ -632,7 +633,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 /// Hex-decode a string into a Vec — used by the cold-sign flow to
 /// turn the externally-signed tx hex back into bytes for submission.
 pub fn hex_decode(s: &str) -> Result<Vec<u8>, WalletError> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return Err(WalletError::Derivation("hex string has odd length".into()));
     }
     let mut out = Vec::with_capacity(s.len() / 2);
@@ -671,6 +672,7 @@ pub fn build_signed_payment(
 
 /// Build + sign a Conway-era payment that may include native assets.
 /// Returns the signed CBOR bytes ready for `ChainBackend::submit_tx`.
+#[allow(clippy::too_many_arguments)]
 pub fn build_signed_payment_with_assets(
     payment_key: &PaymentKey,
     network: Network,
@@ -722,6 +724,7 @@ pub fn build_unsigned_payment(
 /// signing. Returns the unsigned CBOR + a `PaymentSummary` for human
 /// review. Caller signs externally and submits via
 /// `ChainBackend::submit_tx`.
+#[allow(clippy::too_many_arguments)]
 pub fn build_unsigned_payment_with_assets(
     network: Network,
     available_utxos: &[InputUtxo],
@@ -887,7 +890,7 @@ mod tests {
     #[test]
     fn parse_asset_name_validates_length() {
         assert!(parse_asset_name(&"ab".repeat(33)).is_err()); // > 32 bytes
-        assert!(parse_asset_name(&"deadbeef").is_ok()); // 4 bytes
+        assert!(parse_asset_name("deadbeef").is_ok()); // 4 bytes
         assert!(parse_asset_name("").is_ok()); // 0 bytes — valid (ADA-symbol-like)
     }
 

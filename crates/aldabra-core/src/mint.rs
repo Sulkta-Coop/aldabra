@@ -181,7 +181,7 @@ fn parse_tx_hash(hex_str: &str) -> Result<Hash<32>, WalletError> {
 }
 
 fn parse_asset_name(hex_str: &str) -> Result<Vec<u8>, WalletError> {
-    if hex_str.len() % 2 != 0 {
+    if !hex_str.len().is_multiple_of(2) {
         return Err(WalletError::Derivation(
             "asset_name hex must have even length".into(),
         ));
@@ -259,7 +259,7 @@ fn prepare_mint(
         .ok_or_else(|| WalletError::Derivation("amount overflow".into()))?;
 
     let mut sorted: Vec<InputUtxo> = available_utxos.to_vec();
-    sorted.sort_by(|a, b| b.lovelace.cmp(&a.lovelace));
+    sorted.sort_by_key(|u| std::cmp::Reverse(u.lovelace));
     let mut acc: u64 = 0;
     let mut selected: Vec<InputUtxo> = Vec::new();
     for u in sorted {
@@ -703,7 +703,7 @@ pub fn build_signed_cip68_nft_mint(
         .ok_or_else(|| WalletError::Derivation("amount overflow".into()))?;
 
     let mut sorted: Vec<InputUtxo> = available_utxos.to_vec();
-    sorted.sort_by(|a, b| b.lovelace.cmp(&a.lovelace));
+    sorted.sort_by_key(|u| std::cmp::Reverse(u.lovelace));
     let mut acc: u64 = 0;
     let mut selected: Vec<InputUtxo> = Vec::new();
     for u in sorted {

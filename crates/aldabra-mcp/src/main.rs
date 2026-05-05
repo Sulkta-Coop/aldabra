@@ -82,9 +82,10 @@ async fn run() -> Result<()> {
     let (payment_key, stake_key, address) = {
         let root = if bootstrap_new {
             bootstrap::generate_and_save_root_key(&cfg.data_dir)?
-        } else if mnemonic_path.exists() {
-            bootstrap::load_or_create_root_key(&cfg.data_dir)?
-        } else if bootstrap_only {
+        } else if mnemonic_path.exists() || bootstrap_only {
+            // Both branches load (or create on the bootstrap path).
+            // `load_or_create_root_key` itself decides which based on
+            // whether `mnemonic.age` exists.
             bootstrap::load_or_create_root_key(&cfg.data_dir)?
         } else {
             anyhow::bail!(

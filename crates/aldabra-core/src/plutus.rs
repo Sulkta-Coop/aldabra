@@ -145,7 +145,7 @@ pub fn build_signed_plutus_spend(
         .filter(|u| u.assets.is_empty())
         .cloned()
         .collect();
-    ada_only.sort_by(|a, b| b.lovelace.cmp(&a.lovelace));
+    ada_only.sort_by_key(|u| std::cmp::Reverse(u.lovelace));
 
     // Pick collateral — largest ADA-only UTXO ≥ 5 ADA.
     let collateral = ada_only
@@ -359,7 +359,11 @@ mod tests {
     const UNIT_REDEEMER_CBOR: [u8; 3] = [0xd8, 0x79, 0x80];
 
     #[test]
+    #[allow(clippy::assertions_on_constants)]
     fn ex_units_default_is_generous() {
+        // Tautological today (DEFAULT_EX_UNITS is a const), but the
+        // intent is to guard against a future shrink that would make
+        // trivial validators fail to validate. Keep the check.
         assert!(DEFAULT_EX_UNITS.mem >= 1_000_000);
         assert!(DEFAULT_EX_UNITS.steps >= 100_000_000);
     }
