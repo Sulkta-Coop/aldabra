@@ -61,14 +61,19 @@ async fn run() -> Result<()> {
     // CLI mode flags — all out-of-band, before the MCP transport
     // takes over stdio.
     //
-    // `--generate-mnemonic` — print a fresh phrase, exit. No disk write.
-    // `--bootstrap`         — paste an existing phrase, encrypt, derive.
-    // `--bootstrap-new`     — generate, display, encrypt, derive (one shot).
-    // (none)                — load existing, start MCP server.
+    // `--generate-mnemonic`   — print a fresh phrase, exit. No disk write.
+    // `--bootstrap`           — paste an existing phrase, encrypt, derive.
+    // `--bootstrap-new`       — generate, display, encrypt, derive (one shot).
+    // `--bootstrap-from-xprv` — paste a root_xsk1... bech32 (cnode root.prv,
+    //                          cardano-address output), encrypt, derive.
+    //                          Power-user import path for keys that came
+    //                          from outside the BIP-39 mnemonic flow.
+    // (none)                  — load existing, start MCP server.
     let args: Vec<String> = std::env::args().collect();
     let generate_only = args.iter().any(|a| a == "--generate-mnemonic");
     let bootstrap_only = args.iter().any(|a| a == "--bootstrap");
     let bootstrap_new = args.iter().any(|a| a == "--bootstrap-new");
+    let bootstrap_from_xprv = args.iter().any(|a| a == "--bootstrap-from-xprv");
 
     if generate_only {
         bootstrap::print_fresh_mnemonic()?;
@@ -76,22 +81,28 @@ async fn run() -> Result<()> {
     }
 
     let mnemonic_path = bootstrap::mnemonic_path(&cfg.data_dir);
+    let xprv_path = bootstrap::root_xprv_path(&cfg.data_dir);
+    let any_key_exists = mnemonic_path.exists() || xprv_path.exists();
 
     // L-2 audit fix: scope `root` to a block so its XPrv drops + wipes
     // as soon as we've extracted the keys we need.
     let (payment_key, stake_key, address) = {
         let root = if bootstrap_new {
             bootstrap::generate_and_save_root_key(&cfg.data_dir)?
-        } else if mnemonic_path.exists() || bootstrap_only {
-            // Both branches load (or create on the bootstrap path).
-            // `load_or_create_root_key` itself decides which based on
-            // whether `mnemonic.age` exists.
+        } else if bootstrap_from_xprv {
+            bootstrap::import_root_xprv(&cfg.data_dir)?
+        } else if any_key_exists || bootstrap_only {
+            // Loads existing (or runs the mnemonic-paste flow on
+            // first-run with --bootstrap). load_or_create_root_key
+            // itself picks between mnemonic.age and root-xprv.age.
             bootstrap::load_or_create_root_key(&cfg.data_dir)?
         } else {
             anyhow::bail!(
-                "no mnemonic at {}. run `aldabra --bootstrap` (paste existing) \
-                 or `aldabra --bootstrap-new` (generate fresh) first.",
-                mnemonic_path.display()
+                "no key at {}. run one of:\n  \
+                 `aldabra --bootstrap`           (paste existing 24-word phrase)\n  \
+                 `aldabra --bootstrap-new`       (generate a fresh wallet)\n  \
+                 `aldabra --bootstrap-from-xprv` (paste a root_xsk1... bech32)",
+                cfg.data_dir.display()
             );
         };
 
