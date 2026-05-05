@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use aldabra_chain::{ChainBackend, KoiosClient};
 use aldabra_dao::agora::stake::Credential as DaoCredential;
-use aldabra_dao::config::{DaoConfig, DaoNetwork, DaoStore};
+use aldabra_dao::config::{DaoConfig, DaoNetwork, DaoStore, ScriptRefs};
 use aldabra_dao::reader::{DaoReader, KoiosDaoReader};
 use aldabra_core::plutus_cost_models::PLUTUS_V3_COST_MODEL_PREPROD;
 use aldabra_core::{
@@ -1340,6 +1340,12 @@ impl WalletService {
                 Some("preview") => DaoNetwork::Preview,
                 _ => DaoNetwork::Mainnet,
             },
+            // Optional discovery fields — populated by `dao_discover_scripts`
+            // after registration.
+            proposal_addr: None,
+            stake_st_policy: None,
+            proposal_st_policy: None,
+            script_refs: ScriptRefs::default(),
         };
         self.inner
             .dao_store
