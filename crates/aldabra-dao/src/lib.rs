@@ -28,6 +28,7 @@
 pub mod agora;
 pub mod builder;
 pub mod config;
+pub mod discovery;
 pub mod error;
 pub mod reader;
 
