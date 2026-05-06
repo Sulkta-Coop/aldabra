@@ -391,8 +391,7 @@ mod tests {
             proposal_addr: None,
             stake_st_policy: None,
             proposal_st_policy: None,
-            gat_policy: None,
-                script_refs: ScriptRefs::default(),
+            script_refs: ScriptRefs::default(),
         }
     }
 

@@ -315,7 +315,7 @@ pub fn build_unsigned_proposal_vote(
 
     let new_proposal = ProposalDatum {
         proposal_id,
-        effects: args.proposal.datum.effects.clone(),
+        effects_raw: args.proposal.datum.effects_raw.clone(),
         status: args.proposal.datum.status,
         cosigners: args.proposal.datum.cosigners.clone(),
         thresholds: args.proposal.datum.thresholds.clone(),
@@ -532,7 +532,7 @@ pub fn build_unsigned_proposal_vote(
 #[cfg(test)]
 mod tests {
     use super::*;
-    // constr no longer used in fixtures (effects: EffectsMap::info_only(...))
+    use crate::agora::plutus_data::constr;
     use crate::agora::proposal::{ProposalThresholds, ProposalTimingConfig};
     use crate::config::ScriptRefs;
 
@@ -543,7 +543,7 @@ mod tests {
     fn sample_proposal_datum() -> ProposalDatum {
         ProposalDatum {
             proposal_id: 1,
-            effects: crate::agora::proposal::EffectsMap::info_only(&[0, 1]),
+            effects_raw: constr(0, vec![]),
             status: ProposalStatus::VotingReady,
             cosigners: vec![Credential::PubKey(voter_pkh_bytes())],
             thresholds: ProposalThresholds {
@@ -594,7 +594,6 @@ mod tests {
                 proposal_st_policy: Some(
                     "9c78c11e4e4f49d4874d4ecb7d42675f545251d0affba5d7162097fd".into(),
                 ),
-                gat_policy: None,
                 script_refs: ScriptRefs::default(),
             },
             stake_in: StakeUtxoIn {

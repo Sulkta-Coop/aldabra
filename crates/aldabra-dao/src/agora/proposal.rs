@@ -2,22 +2,22 @@
 //!
 //! Mirrors [`Agora.Proposal`](https://github.com/Liqwid-Labs/agora/blob/master/agora/Agora/Proposal.hs).
 //!
-//! ## Effects map (typed as of Phase 4c-bis-1, 2026-05-06)
+//! ## Effects map (deferred)
 //!
-//! `ProposalDatum.effects` is a `Map ResultTag (Map ScriptHash ProposalEffectMetadata)`
-//! exposed as the typed [`EffectsMap`] struct. Each `ProposalEffectMetadata`
-//! carries `{ datum_hash, script_hash: Option<_> }` — when an effected
-//! proposal advances Locked → Finished, the governor's MintGATs path
-//! mints one GAT per (script_hash, metadata) pair to the
-//! `script_hash`'s validator address with `datum_hash` as the output
-//! datum hash. See `memory/spec-gat-minting-phase4c-bis.md` for the
-//! full path.
+//! `ProposalDatum.effects` is a `Map ResultTag (Map ScriptHash ProposalEffectMetadata)`.
+//! Effect metadata isn't needed for **voting** (Phase 3) — only for
+//! **proposal creation** (Phase 4) and **proposal advance** (when minting GATs).
+//! For Phase 1/3 we decode it into a typed shape but treat it as opaque
+//! when re-encoding (round-trip preserves bytes via PlutusData).
+//!
+//! Concretely we expose [`ProposalDatum::effects_raw`] as the raw
+//! PlutusData. Phase 4 will replace it with a typed `EffectsMap`.
 
 use pallas_codec::utils::{KeyValuePairs, MaybeIndefArray};
 use pallas_primitives::PlutusData;
 
 use crate::agora::plutus_data::{
-    as_array, as_bytes, as_constr, as_int, as_map, as_product, bytes, constr, int, product,
+    as_array, as_int, as_map, as_product, constr, int, product,
 };
 use crate::agora::stake::Credential;
 use crate::error::{DaoError, DaoResult};
@@ -171,184 +171,17 @@ impl ProposalVotes {
     }
 }
 
-/// `ProposalEffectMetadata` — ProductIsData → CBOR Array `[datum_hash, maybe_script_hash]`.
-///
-/// Field order matches `Agora.Proposal.ProposalEffectMetadata`:
-/// 1. `datum_hash :: DatumHash` (32 bytes) — hash of the datum sent to
-///    the effect validator together with the GAT.
-/// 2. `script_hash :: Maybe ScriptHash` (28 bytes) — when `Some`, this
-///    becomes the GAT's asset_name (auth-check pattern). When `None`,
-///    GAT asset_name is the empty bytes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProposalEffectMetadata {
-    pub datum_hash: Vec<u8>,
-    pub script_hash: Option<Vec<u8>>,
-}
-
-impl ProposalEffectMetadata {
-    pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
-        if self.datum_hash.len() != 32 {
-            return Err(DaoError::Datum(format!(
-                "ProposalEffectMetadata.datum_hash must be 32 bytes, got {}",
-                self.datum_hash.len()
-            )));
-        }
-        if let Some(ref h) = self.script_hash {
-            if h.len() != 28 {
-                return Err(DaoError::Datum(format!(
-                    "ProposalEffectMetadata.script_hash must be 28 bytes, got {}",
-                    h.len()
-                )));
-            }
-        }
-        let maybe_sh = match &self.script_hash {
-            Some(h) => constr(0, vec![bytes(h)]),
-            None => constr(1, vec![]),
-        };
-        Ok(product(vec![bytes(&self.datum_hash), maybe_sh]))
-    }
-
-    pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
-        let fields = as_product(pd)?;
-        if fields.len() != 2 {
-            return Err(DaoError::Datum(format!(
-                "ProposalEffectMetadata expects Array [datum_hash, maybe_script_hash], got {} fields",
-                fields.len()
-            )));
-        }
-        let datum_hash = as_bytes(&fields[0])?;
-        if datum_hash.len() != 32 {
-            return Err(DaoError::Datum(format!(
-                "ProposalEffectMetadata.datum_hash must be 32 bytes, got {}",
-                datum_hash.len()
-            )));
-        }
-        let (idx, inner) = as_constr(&fields[1])?;
-        let script_hash = match (idx, inner.len()) {
-            (0, 1) => {
-                let h = as_bytes(&inner[0])?;
-                if h.len() != 28 {
-                    return Err(DaoError::Datum(format!(
-                        "ProposalEffectMetadata.script_hash must be 28 bytes, got {}",
-                        h.len()
-                    )));
-                }
-                Some(h)
-            }
-            (1, 0) => None,
-            _ => {
-                return Err(DaoError::Datum(format!(
-                    "Maybe<ScriptHash> expects Constr 0[1] | 1[0], got Constr {idx} with {} fields",
-                    inner.len()
-                )));
-            }
-        };
-        Ok(ProposalEffectMetadata {
-            datum_hash,
-            script_hash,
-        })
-    }
-}
-
-/// `EffectsMap` — `Map ResultTag (Map ScriptHash ProposalEffectMetadata)`.
-///
-/// Encoded as a nested Plutus Map. Outer keys are ResultTag (Integer),
-/// inner keys are 28-byte script hashes, inner values are
-/// `ProposalEffectMetadata`. Keys preserved in insertion order — Plutus
-/// uses `==` on Data which doesn't care about map ordering for set
-/// equality, but the validator's `mkRecordConstr expectedDatum` builds
-/// the map in the same order we got it, so preserving order is the
-/// safe default.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct EffectsMap(pub Vec<(i64, Vec<(Vec<u8>, ProposalEffectMetadata)>)>);
-
-impl EffectsMap {
-    /// Build an InfoOnly map: every result_tag maps to an empty inner map.
-    /// Use for proposals that never trigger effects regardless of outcome.
-    pub fn info_only(result_tags: &[i64]) -> Self {
-        EffectsMap(result_tags.iter().map(|t| (*t, Vec::new())).collect())
-    }
-
-    pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
-        let outer = self
-            .0
-            .iter()
-            .map(|(tag, inner)| {
-                let inner_pairs = inner
-                    .iter()
-                    .map(|(sh, meta)| {
-                        if sh.len() != 28 {
-                            return Err(DaoError::Datum(format!(
-                                "EffectsMap inner script hash must be 28 bytes, got {}",
-                                sh.len()
-                            )));
-                        }
-                        Ok((bytes(sh), meta.to_plutus_data()?))
-                    })
-                    .collect::<DaoResult<Vec<_>>>()?;
-                let inner_pd = PlutusData::Map(KeyValuePairs::from(inner_pairs));
-                Ok((int(*tag as i128)?, inner_pd))
-            })
-            .collect::<DaoResult<Vec<_>>>()?;
-        Ok(PlutusData::Map(KeyValuePairs::from(outer)))
-    }
-
-    pub fn from_plutus_data(pd: &PlutusData) -> DaoResult<Self> {
-        let outer_entries = as_map(pd)?;
-        let mut out: Vec<(i64, Vec<(Vec<u8>, ProposalEffectMetadata)>)> = Vec::new();
-        for (k, v) in outer_entries {
-            let tag = as_int(k)? as i64;
-            let inner_entries = as_map(v)?;
-            let mut inner: Vec<(Vec<u8>, ProposalEffectMetadata)> = Vec::new();
-            for (ik, iv) in inner_entries {
-                let sh = as_bytes(ik)?;
-                if sh.len() != 28 {
-                    return Err(DaoError::Datum(format!(
-                        "EffectsMap inner script hash must be 28 bytes, got {}",
-                        sh.len()
-                    )));
-                }
-                let meta = ProposalEffectMetadata::from_plutus_data(iv)?;
-                inner.push((sh, meta));
-            }
-            out.push((tag, inner));
-        }
-        Ok(EffectsMap(out))
-    }
-
-    /// Returns the inner map for `result_tag`, or empty if absent.
-    pub fn for_tag(&self, tag: i64) -> &[(Vec<u8>, ProposalEffectMetadata)] {
-        for (t, inner) in &self.0 {
-            if *t == tag {
-                return inner;
-            }
-        }
-        &[]
-    }
-
-    /// True iff at least one result_tag has an empty inner map. Mirrors
-    /// the validator's `phasNeutralEffect` check on `proposal.effects`.
-    pub fn has_neutral_effect(&self) -> bool {
-        self.0.iter().any(|(_, inner)| inner.is_empty())
-    }
-
-    /// Set of result_tag keys, preserving insertion order. Used for
-    /// `pisEffectsVotesCompatible` (effects keys == votes keys).
-    pub fn keys(&self) -> Vec<i64> {
-        self.0.iter().map(|(t, _)| *t).collect()
-    }
-}
-
 /// `ProposalDatum` — ProductIsData → `Constr 0 [...]`.
 ///
-/// AUDIT-2026-05-06 / Phase 4c-bis-1: `effects_raw: PlutusData` replaced
-/// with typed `effects: EffectsMap`. The opaque-bytes shape from Phase 1
-/// is gone — every code path now sees the structure.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `effects` and `cosigners` are kept as raw PlutusData / typed Vec for
+/// Phase 1 reads. For Phase 4 (proposal create) we'll replace `effects_raw`
+/// with a typed `EffectsMap`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProposalDatum {
     pub proposal_id: i64,
     /// Map ResultTag (Map ScriptHash ProposalEffectMetadata).
-    pub effects: EffectsMap,
+    /// Opaque for Phase 1; kept as PlutusData for round-trip integrity.
+    pub effects_raw: PlutusData,
     pub status: ProposalStatus,
     pub cosigners: Vec<Credential>,
     pub thresholds: ProposalThresholds,
@@ -367,7 +200,7 @@ impl ProposalDatum {
             .collect();
         Ok(product(vec![
             int(self.proposal_id as i128)?,
-            self.effects.to_plutus_data()?,
+            self.effects_raw.clone(),
             self.status.to_plutus_data()?,
             PlutusData::Array(MaybeIndefArray::Indef(cosigners_pd)),
             self.thresholds.to_plutus_data()?,
@@ -387,7 +220,7 @@ impl ProposalDatum {
         }
         Ok(ProposalDatum {
             proposal_id: as_int(&fields[0])? as i64,
-            effects: EffectsMap::from_plutus_data(&fields[1])?,
+            effects_raw: fields[1].clone(),
             status: ProposalStatus::from_plutus_data(&fields[2])?,
             cosigners: as_array(&fields[3])?
                 .iter()
@@ -529,45 +362,14 @@ mod tests {
         assert_eq!(prop.timing_config.voting_time, 7 * 86_400 * 1000);
         // Decoded from CBOR `1b 0000019c7d5c4d17` = 1771629726999 ms = 2026-04-21 15:42:06 UTC
         assert_eq!(prop.starting_time, 1_771_629_726_999);
-
-        // Phase 4c-bis-1 typed-effects assertion. Sulkta #0 is NOT pure
-        // InfoOnly (despite earlier session notes calling it that): tag 0
-        // has empty effects but tag 1 has a real effect targeting script
-        // hash 92b7..96f with datum hash 046dff..e83c, no auth-script
-        // wrapper. The proposal still has phasNeutralEffect because tag 0
-        // is empty. This anchors the typed decoder against the actual
-        // effected-proposal shape.
-        assert_eq!(prop.effects.keys(), vec![0i64, 1]);
-        assert!(prop.effects.has_neutral_effect(), "tag 0 must be empty");
-        assert!(prop.effects.for_tag(0).is_empty());
-        let tag1 = prop.effects.for_tag(1);
-        assert_eq!(tag1.len(), 1, "tag 1 has exactly one effect");
-        let (effect_script_hash, effect_meta) = &tag1[0];
-        assert_eq!(
-            hex::encode(effect_script_hash),
-            "92b7725bb0c7c06083af729d38f5589c2f85f16c83fe48860399e96f"
-        );
-        assert_eq!(
-            hex::encode(&effect_meta.datum_hash),
-            "046dff6c96199a55715c65b9ae62c3be1b6600038cc3116eeb20886a7d66e83c"
-        );
-        assert!(effect_meta.script_hash.is_none(), "no auth-script wrapper");
-
-        // Round-trip via PlutusData. Same caveat as the live-stake tests:
-        // can't byte-exact (def-vs-indef array drift between pallas-codec
-        // and chain), so check decode(reencode(decode(cbor))) == decode.
-        let re_encoded = pallas_codec::minicbor::to_vec(&prop.to_plutus_data().unwrap()).unwrap();
-        let re_pd: PlutusData = pallas_codec::minicbor::decode(&re_encoded).unwrap();
-        let round_tripped =
-            ProposalDatum::from_plutus_data(&re_pd).expect("re-decode proposal #0");
-        assert_eq!(round_tripped, prop, "round-trip lost a field");
     }
 
     #[test]
     fn proposal_datum_round_trip_minimal() {
+        let pd_unit = constr(0, vec![]); // opaque effects placeholder
         let datum = ProposalDatum {
             proposal_id: 1,
-            effects: EffectsMap::info_only(&[0, 1]),
+            effects_raw: pd_unit,
             status: ProposalStatus::Draft,
             cosigners: vec![Credential::PubKey(vec![0u8; 28])],
             thresholds: ProposalThresholds {
