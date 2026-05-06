@@ -305,7 +305,7 @@ pub fn build_unsigned_proposal_advance(
 
     let new_proposal = ProposalDatum {
         proposal_id,
-        effects_raw: args.proposal.datum.effects_raw.clone(),
+        effects: args.proposal.datum.effects.clone(),
         status: to_status,
         cosigners: args.proposal.datum.cosigners.clone(),
         thresholds: ProposalThresholds {
@@ -462,7 +462,7 @@ pub fn build_unsigned_proposal_advance(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agora::plutus_data::constr;
+    // constr no longer used in fixtures (effects: EffectsMap::info_only(...))
     use crate::config::ScriptRefs;
 
     fn pkh_a() -> Vec<u8> { vec![0x10; 28] }
@@ -474,7 +474,7 @@ mod tests {
     fn sample_proposal_datum() -> ProposalDatum {
         ProposalDatum {
             proposal_id: 1,
-            effects_raw: constr(0, vec![]),
+            effects: crate::agora::proposal::EffectsMap::info_only(&[0, 1]),
             status: ProposalStatus::Draft,
             cosigners: vec![
                 Credential::PubKey(pkh_a()),
@@ -530,6 +530,7 @@ mod tests {
                 proposal_st_policy: Some(
                     "9c78c11e4e4f49d4874d4ecb7d42675f545251d0affba5d7162097fd".into(),
                 ),
+                gat_policy: None,
                 script_refs: ScriptRefs::default(),
             },
             proposal: ProposalUtxoIn {

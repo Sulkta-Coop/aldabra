@@ -298,6 +298,7 @@ mod tests {
                     "732ff23ade752d46c903c16866b0cb3e2e977216db594bb47c434696".into(),
                 ),
                 proposal_st_policy: None,
+                gat_policy: None,
                 script_refs: ScriptRefs::default(),
             },
             stake_in: StakeUtxoIn {

@@ -131,6 +131,20 @@ pub struct DaoConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal_st_policy: Option<String>,
 
+    /// Governance Authority Token (GAT) minting policy id (56 hex chars).
+    /// Phase 4c-bis: required for the MintGATs path that fires when an
+    /// effected proposal advances Locked → Finished. Parameterized by the
+    /// governor STT asset class — the policy is deterministic given the
+    /// DAO's deployment params.
+    ///
+    /// **Caveat for Sulkta:** as of 2026-05-06 no MintGATs tx has fired,
+    /// so the policy id isn't observable from any minted asset on chain.
+    /// Either decode the deployed governor validator's CBOR to extract
+    /// the parameter, or hand-populate from MLabs's deployment record.
+    /// The GAT-minting builder errors cleanly if this is `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gat_policy: Option<String>,
+
     /// Reference UTxOs for each Agora script (so we don't re-discover on
     /// every tx). Stored as `txhash#index` strings. Optional — falls back
     /// to a lookup at use time when absent.
@@ -155,6 +169,11 @@ pub struct ScriptRefs {
     pub stake_st_policy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal_st_policy: Option<String>,
+    /// Reference UTxO for the Governance Authority Token (GAT) minting
+    /// policy script. Populate alongside `cfg.gat_policy` for the
+    /// Phase 4c-bis MintGATs path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gat_policy_ref: Option<String>,
 }
 
 impl DaoConfig {
@@ -198,6 +217,20 @@ impl DaoConfig {
                 "initial_spend {:?} must be in 'txhash#index' form",
                 self.initial_spend
             )));
+        }
+        // Validate optional 56-hex policy ids when set.
+        for (name, val) in [
+            ("stake_st_policy", &self.stake_st_policy),
+            ("proposal_st_policy", &self.proposal_st_policy),
+            ("gat_policy", &self.gat_policy),
+        ] {
+            if let Some(v) = val {
+                if v.len() != 56 || hex::decode(v).is_err() {
+                    return Err(DaoError::Config(format!(
+                        "{name} {v:?} is not 56 hex chars"
+                    )));
+                }
+            }
         }
         // Address validation is delegated to Pallas at first use; we
         // don't bech32-decode here to avoid coupling config validation
@@ -377,6 +410,7 @@ mod tests {
             proposal_addr: None,
             stake_st_policy: None,
             proposal_st_policy: None,
+            gat_policy: None,
             script_refs: ScriptRefs::default(),
         }
     }

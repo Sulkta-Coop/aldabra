@@ -40,9 +40,7 @@
 
 use pallas_addresses::Address;
 use pallas_codec::minicbor;
-use pallas_codec::utils::KeyValuePairs;
 use pallas_crypto::hash::Hash;
-use pallas_primitives::PlutusData;
 use pallas_txbuilder::{BuildConway, ExUnits, Input, Output, StagingTransaction};
 
 use crate::agora::governor::GovernorDatum;
@@ -324,18 +322,14 @@ pub fn build_unsigned_proposal_create(
     // `pisEffectsVotesCompatible` (effects keys == votes keys).
     //
     // For InfoOnly: both ResultTag(0) and ResultTag(1) map to empty inner
-    // maps (no effect scripts trigger regardless of vote outcome).
-    let empty_inner: PlutusData = PlutusData::Map(KeyValuePairs::from(
-        Vec::<(PlutusData, PlutusData)>::new(),
-    ));
-    let effects_pd = PlutusData::Map(KeyValuePairs::from(vec![
-        (crate::agora::plutus_data::int(0)?, empty_inner.clone()),
-        (crate::agora::plutus_data::int(1)?, empty_inner),
-    ]));
+    // maps (no effect scripts trigger regardless of vote outcome). Phase
+    // 4c-bis-1 typed-port: use EffectsMap::info_only instead of hand-rolling
+    // the PlutusData::Map.
+    let effects = crate::agora::proposal::EffectsMap::info_only(&[0, 1]);
 
     let new_proposal = ProposalDatum {
         proposal_id: new_proposal_id,
-        effects_raw: effects_pd,
+        effects,
         status: ProposalStatus::Draft,
         cosigners: vec![proposer_cred.clone()],
         thresholds: ProposalThresholds { ..args.governor.datum.proposal_thresholds.clone() },
@@ -702,6 +696,7 @@ mod tests {
                 proposal_st_policy: Some(
                     "9c78c11e4e4f49d4874d4ecb7d42675f545251d0affba5d7162097fd".into(),
                 ),
+                gat_policy: None,
                 script_refs: Default::default(),
             },
             governor: GovernorUtxoIn {

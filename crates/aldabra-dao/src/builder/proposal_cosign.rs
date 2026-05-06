@@ -250,7 +250,7 @@ pub fn build_unsigned_proposal_cosign(
     // Proposal: cosigners updated, all else preserved bit-exact.
     let new_proposal = ProposalDatum {
         proposal_id,
-        effects_raw: args.proposal.datum.effects_raw.clone(),
+        effects: args.proposal.datum.effects.clone(),
         status: args.proposal.datum.status,
         cosigners: new_cosigners.clone(),
         thresholds: ProposalThresholds { ..args.proposal.datum.thresholds.clone() },
@@ -443,7 +443,7 @@ pub fn build_unsigned_proposal_cosign(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agora::plutus_data::constr;
+    // constr no longer used in fixtures (effects: EffectsMap::info_only(...))
     use crate::agora::proposal::{ProposalThresholds, ProposalTimingConfig};
     use crate::config::ScriptRefs;
 
@@ -457,7 +457,7 @@ mod tests {
     fn sample_proposal_datum() -> ProposalDatum {
         ProposalDatum {
             proposal_id: 1,
-            effects_raw: constr(0, vec![]),
+            effects: crate::agora::proposal::EffectsMap::info_only(&[0, 1]),
             status: ProposalStatus::Draft,
             cosigners: vec![
                 Credential::PubKey(other_pkh_a()),
@@ -505,6 +505,7 @@ mod tests {
                 proposal_st_policy: Some(
                     "9c78c11e4e4f49d4874d4ecb7d42675f545251d0affba5d7162097fd".into(),
                 ),
+                gat_policy: None,
                 script_refs: ScriptRefs::default(),
             },
             stake_in: StakeUtxoIn {
