@@ -37,6 +37,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 pub mod cip68;
 pub mod derive;
+pub mod governance;
 pub mod inspect;
 pub mod metadata;
 pub mod mint;
@@ -62,6 +63,11 @@ pub use plutus::{
     PlutusVersion, DEFAULT_EX_UNITS, MIN_COLLATERAL_LOVELACE,
 };
 pub use stake::{build_signed_stake_delegation, parse_pool_id, STAKE_KEY_DEPOSIT_LOVELACE};
+pub use governance::{
+    build_signed_drep_deregistration, build_signed_drep_registration,
+    build_signed_vote_delegation, parse_drep_target, DRepTarget,
+    DREP_REGISTRATION_DEPOSIT_LOVELACE,
+};
 pub use tx::{
     build_signed_payment, build_signed_payment_with_assets, build_unsigned_payment,
     build_unsigned_payment_with_assets, hex_decode, AssetSpec, InputUtxo, PaymentSummary,

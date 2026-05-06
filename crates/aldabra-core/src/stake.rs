@@ -258,7 +258,7 @@ pub fn build_signed_stake_delegation(
 /// body-hash signing logic is identical regardless of which key
 /// "role" the wallet considers the XPrv. Crate-internal helper —
 /// callers use `build_signed_stake_delegation` end-to-end.
-fn stake_key_as_payment_proxy(stake_key: &StakeKey) -> PaymentKey {
+pub(crate) fn stake_key_as_payment_proxy(stake_key: &StakeKey) -> PaymentKey {
     crate::derive::PaymentKey::from_xprv(stake_key.xprv().clone())
 }
 
