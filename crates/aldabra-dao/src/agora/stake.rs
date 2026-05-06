@@ -341,6 +341,64 @@ mod tests {
         assert_eq!(StakeDatum::from_plutus_data(&pd).unwrap(), s);
     }
 
+    /// Decode Kayos's actual on-chain stake from Sulkta's stakes_addr.
+    /// Anchors the StakeDatum type port to a real UTxO so a future
+    /// encoding refactor can't silently break decode of existing stakes.
+    ///
+    /// Source: Koios `address_info` for stakes addr
+    /// `addr1w8msu7psehjlcu5glzjgjtq53m4mk75c9d2p8hfjwyknmfqskkah8`,
+    /// utxo `d5b73a9d1e0fc4cedaf25b1172d379ad36bc39ec8516005cd70b12f9b5bdaa2f#0`.
+    /// Captured 2026-05-06.
+    #[test]
+    fn decodes_sulkta_live_kayos_stake() {
+        use pallas_primitives::PlutusData;
+        let cbor_hex = "9f1832d8799f581c84d08bace7a5f23591d80e91dccd43fa3ea55a8d974f208842b6f2f3ffd87a8080ff";
+        let bytes = hex::decode(cbor_hex).unwrap();
+        let pd: PlutusData = pallas_codec::minicbor::decode(&bytes).unwrap();
+        let stake = StakeDatum::from_plutus_data(&pd).expect("decode Kayos stake");
+        assert_eq!(stake.staked_amount, 50);
+        assert!(matches!(
+            &stake.owner,
+            Credential::PubKey(h) if hex::encode(h) == "84d08bace7a5f23591d80e91dccd43fa3ea55a8d974f208842b6f2f3"
+        ));
+        assert!(stake.delegated_to.is_none());
+        assert!(stake.locked_by.is_empty());
+
+        // Round-trip — encoding our decoded stake should give back the
+        // exact bytes we started with. This is the critical property:
+        // any drift in field order, integer encoding, or empty-list
+        // shape would break the validator's bit-exact `==` check on
+        // mutated stake outputs.
+        let re_encoded = pallas_codec::minicbor::to_vec(&stake.to_plutus_data().unwrap()).unwrap();
+        assert_eq!(
+            hex::encode(&re_encoded),
+            cbor_hex,
+            "round-trip CBOR diverged"
+        );
+    }
+
+    /// Same shape as `decodes_sulkta_live_kayos_stake` but for Cobb's
+    /// stake (250 Terrapin). Two-witness regression — catches drift
+    /// even if the Kayos test happens to flatten over a bug.
+    #[test]
+    fn decodes_sulkta_live_cobb_stake() {
+        use pallas_primitives::PlutusData;
+        let cbor_hex = "9f18fad8799f581cc5e3425f44c1909b6caab4d80d88aebe85f328bd209eeab03ca2bfdaffd87a8080ff";
+        let bytes = hex::decode(cbor_hex).unwrap();
+        let pd: PlutusData = pallas_codec::minicbor::decode(&bytes).unwrap();
+        let stake = StakeDatum::from_plutus_data(&pd).expect("decode Cobb stake");
+        assert_eq!(stake.staked_amount, 250);
+        assert!(matches!(
+            &stake.owner,
+            Credential::PubKey(h) if hex::encode(h) == "c5e3425f44c1909b6caab4d80d88aebe85f328bd209eeab03ca2bfda"
+        ));
+        assert!(stake.delegated_to.is_none());
+        assert!(stake.locked_by.is_empty());
+
+        let re_encoded = pallas_codec::minicbor::to_vec(&stake.to_plutus_data().unwrap()).unwrap();
+        assert_eq!(hex::encode(&re_encoded), cbor_hex, "round-trip CBOR diverged");
+    }
+
     #[test]
     fn stake_redeemer_indices_match_make_is_data_indexed() {
         let cases = [
