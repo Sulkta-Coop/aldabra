@@ -17,7 +17,7 @@ use pallas_codec::utils::{KeyValuePairs, MaybeIndefArray};
 use pallas_primitives::PlutusData;
 
 use crate::agora::plutus_data::{
-    as_array, as_constr, as_int, as_map, as_product, constr, int, product,
+    as_array, as_int, as_map, as_product, constr, int, product,
 };
 use crate::agora::stake::Credential;
 use crate::error::{DaoError, DaoResult};
