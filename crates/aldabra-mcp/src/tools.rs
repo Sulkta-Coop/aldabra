@@ -30,7 +30,6 @@ use std::sync::Arc;
 
 use aldabra_chain::{ChainBackend, KoiosClient};
 use aldabra_dao::agora::stake::Credential as DaoCredential;
-use aldabra_dao::agora::stake::StakeDatum;
 use aldabra_dao::builder::proposal_create::{
     build_unsigned_proposal_create, GovernorUtxoIn, ProposalCreateArgs, ReferenceUtxo, StakeUtxoIn,
     WalletUtxo as DaoWalletUtxo,

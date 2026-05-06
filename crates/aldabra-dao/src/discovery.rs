@@ -36,7 +36,7 @@
 
 use serde::Deserialize;
 
-use crate::config::{DaoConfig, ScriptRefs};
+use crate::config::DaoConfig;
 use crate::error::{DaoError, DaoResult};
 
 /// Standard MLabs shared Agora deployer on mainnet. Hosts the parameterized
@@ -374,6 +374,7 @@ mod tests {
     }
 
     fn sulkta_cfg() -> DaoConfig {
+        use crate::config::ScriptRefs;
         DaoConfig {
             name: "sulkta".into(),
             description: None,
