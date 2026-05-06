@@ -79,6 +79,11 @@ pub struct ProtocolParams {
     /// `None`, Plutus paths skip script_data_hash and the chain will
     /// reject with `PPViewHashesDontMatch`.
     pub plutus_v3_cost_model: Option<Vec<i64>>,
+    /// Conway DRep registration deposit (ledger param `drep_deposit`).
+    /// Mainnet default: 500 ADA. Used by `governance::build_signed_drep_*`.
+    /// Pass the chain's current value when constructing — registering
+    /// with the wrong amount fails ledger validation silently.
+    pub drep_deposit_lovelace: u64,
 }
 
 impl Default for ProtocolParams {
@@ -95,6 +100,7 @@ impl Default for ProtocolParams {
             // or fetched from `epoch_params`. None by default keeps
             // the ada-only / mint paths zero-cost.
             plutus_v3_cost_model: None,
+            drep_deposit_lovelace: 500_000_000,
         }
     }
 }

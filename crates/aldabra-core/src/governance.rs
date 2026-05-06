@@ -36,8 +36,11 @@ use crate::tx::InputUtxo;
 use crate::{Network, PaymentKey, ProtocolParams, StakeKey, WalletError};
 
 /// Conway DRep registration deposit. Mainnet protocol parameter
-/// `drep_deposit` is currently 500 ADA. Caller can pass an override
-/// via `params` if a hardfork changes it; default constant here.
+/// `drep_deposit` is currently 500 ADA. **Use `params.drep_deposit_lovelace`
+/// instead of this constant** — it's kept here for backward-compat callers
+/// only. AUDIT-2026-05-06 M-2: hardcoding the deposit means a protocol
+/// change (or an old DRep registered at a different deposit) will silently
+/// fail ledger validation. Always pull from current chain params.
 pub const DREP_REGISTRATION_DEPOSIT_LOVELACE: u64 = 500_000_000;
 
 /// Two witnesses (payment + stake) — same overhead as
@@ -263,7 +266,7 @@ pub fn build_signed_drep_registration(
         }
     };
 
-    let cert = Certificate::RegDRepCert(drep_credential, DREP_REGISTRATION_DEPOSIT_LOVELACE, anchor);
+    let cert = Certificate::RegDRepCert(drep_credential, params.drep_deposit_lovelace, anchor);
     let cert_bytes = minicbor::to_vec(&cert)
         .map_err(|e| WalletError::Derivation(format!("encode RegDRep cert: {e}")))?;
 
@@ -274,7 +277,7 @@ pub fn build_signed_drep_registration(
         available_utxos,
         change_address_bech32,
         vec![cert_bytes],
-        DREP_REGISTRATION_DEPOSIT_LOVELACE,
+        params.drep_deposit_lovelace,
         params,
     )
 }
@@ -483,16 +486,15 @@ pub fn build_signed_drep_deregistration(
 ) -> Result<Vec<u8>, WalletError> {
     let stake_pkh = stake_key.public_key_hash();
     let drep_credential = StakeCredential::AddrKeyhash(stake_pkh);
-    let cert = Certificate::UnRegDRepCert(drep_credential, DREP_REGISTRATION_DEPOSIT_LOVELACE);
+    let cert = Certificate::UnRegDRepCert(drep_credential, params.drep_deposit_lovelace);
     let cert_bytes = minicbor::to_vec(&cert)
         .map_err(|e| WalletError::Derivation(format!("encode UnRegDRep cert: {e}")))?;
 
-    // Negative deposit — we get it back. Two-pass fee accounts for it
-    // by leaving `deposit` at 0 here and letting the wallet output absorb
-    // the refund. Note: pallas-txbuilder writes the deposit as a negative
-    // contribution implicitly via the cert; the change calc here just
-    // needs to know we DON'T owe the protocol anything. Caller should
-    // expect their wallet output to grow by 500 ADA - fee.
+    // Refund equals the deposit originally paid. Critical: this MUST match
+    // what the DRep was originally registered with, not "current chain
+    // drep_deposit." If the protocol changed deposit between registration
+    // and deregistration, caller needs to override `params.drep_deposit_lovelace`
+    // to the original-registration value. Otherwise ledger silently fails.
     sign_cert_tx_with_refund(
         payment_key,
         stake_key,
@@ -500,7 +502,7 @@ pub fn build_signed_drep_deregistration(
         available_utxos,
         change_address_bech32,
         vec![cert_bytes],
-        DREP_REGISTRATION_DEPOSIT_LOVELACE,
+        params.drep_deposit_lovelace,
         params,
     )
 }
