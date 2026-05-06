@@ -317,6 +317,7 @@ mod tests {
 
     #[test]
     fn proposal_redeemer_indices() {
+        use crate::agora::plutus_data::as_constr;
         for (r, i) in [
             (ProposalRedeemer::Vote(0), 0u64),
             (ProposalRedeemer::Cosign, 1),
