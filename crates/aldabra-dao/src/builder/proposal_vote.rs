@@ -59,10 +59,9 @@
 //! - **Vote retraction** — `RetractVotes` redeemer path is its own builder
 //!   (Phase 4 follow-up).
 
-use pallas_addresses::Address;
 use pallas_codec::minicbor;
 use pallas_crypto::hash::Hash;
-use pallas_txbuilder::{BuildConway, ExUnits, Input, Output, StagingTransaction};
+use pallas_txbuilder::{BuildConway, Input, Output, StagingTransaction};
 
 use crate::agora::proposal::{
     ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalVotes,
