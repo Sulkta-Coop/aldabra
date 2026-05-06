@@ -40,10 +40,9 @@
 
 use pallas_addresses::Address;
 use pallas_codec::minicbor;
-use pallas_codec::utils::Bytes;
 use pallas_crypto::hash::Hash;
 use pallas_primitives::PlutusData;
-use pallas_txbuilder::{BuildConway, ExUnits, Input, Output, ScriptKind, StagingTransaction};
+use pallas_txbuilder::{BuildConway, ExUnits, Input, Output, StagingTransaction};
 
 use crate::agora::governor::GovernorDatum;
 use crate::agora::proposal::{

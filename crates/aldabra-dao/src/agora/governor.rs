@@ -8,7 +8,7 @@
 
 use pallas_primitives::PlutusData;
 
-use crate::agora::plutus_data::{as_int, as_product, constr, int, product};
+use crate::agora::plutus_data::{as_int, as_product, int, product};
 use crate::agora::proposal::{ProposalThresholds, ProposalTimingConfig};
 use crate::error::{DaoError, DaoResult};
 
