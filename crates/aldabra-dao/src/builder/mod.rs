@@ -8,10 +8,13 @@
 //!
 //! | Phase | Module                | What it ships |
 //! |-------|-----------------------|---------------|
-//! | 2     | `stake_create`        | Lock TRP at stakes script with fresh StakeDatum |
+//! | 4a    | `proposal_create`     | Spend governor (CreateProposal), mint ProposalST |
+//! | 4b    | `proposal_cosign`     | Add additional cosigner to a Draft proposal |
 //! | 3     | `proposal_vote`       | Spend stake (PermitVote) + proposal (Vote tag) |
-//! | 4     | `proposal_create`     | Spend governor (CreateProposal), mint proposal-ST |
-//! | 4     | `proposal_advance`    | State-machine transition redeemer |
-//! | 4     | `stake_destroy`       | Spend stake (Destroy), return TRP to wallet |
-//!
-//! Empty for Phase 1; populated as each phase lands.
+//! | 4c    | `proposal_advance`    | State-machine transition redeemer |
+//! | 4d    | `stake_destroy`       | Spend stake (Destroy), return TRP to wallet |
+//! | 4e    | `treasury_execute`    | Burn GAT + spend treasury per effect datum |
+//! | def.  | `stake_create`        | Lock TRP at stakes script (deferred — both |
+//! |       |                       | live wallets already have stakes) |
+
+pub mod proposal_create;
