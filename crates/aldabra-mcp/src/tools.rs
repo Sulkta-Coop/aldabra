@@ -1602,35 +1602,44 @@ impl WalletService {
             .ok_or_else(|| format!("governor utxo {governor_utxo_ref} no longer present on chain"))?
             .lovelace;
 
-        let wallet_utxos = self
-            .inner
-            .chain
-            .get_utxos(&self.inner.address)
-            .await
-            .map_err(|e| format!("koios get wallet utxos: {e}"))?
-            .into_iter()
-            .map(|u| DaoWalletUtxo {
-                tx_hash_hex: u.tx_hash,
-                output_index: u.output_index,
-                lovelace: u.lovelace,
-                // Chain backend gives `assets: BTreeMap<concatenated_key, qty>`
-                // where the key is `policy_id_hex || asset_name_hex` with the
-                // policy taking the first 56 chars (28 bytes). Split for
-                // pallas-txbuilder which wants the parts separate.
-                assets: u
-                    .assets
-                    .into_iter()
-                    .filter_map(|(k, q)| {
-                        if k.len() >= 56 {
-                            let (p, n) = k.split_at(56);
-                            Some((p.to_string(), n.to_string(), q))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect(),
-            })
-            .collect();
+        let wallet_utxos: Vec<DaoWalletUtxo> = {
+            let raw = self
+                .inner
+                .chain
+                .get_utxos(&self.inner.address)
+                .await
+                .map_err(|e| format!("koios get wallet utxos: {e}"))?;
+
+            // AUDIT-H5 fix: assets in the chain backend are
+            // `BTreeMap<policy_id_hex || asset_name_hex, qty>`. Previous
+            // implementation silently dropped any key < 56 chars via filter_map
+            // — that could let a corrupt Koios response burn assets on submit.
+            // Now: any malformed key surfaces as an explicit error.
+            let mut out = Vec::with_capacity(raw.len());
+            for u in raw {
+                let mut assets = Vec::with_capacity(u.assets.len());
+                for (k, q) in u.assets {
+                    if k.len() < 56 {
+                        return Err(format!(
+                            "malformed asset key in wallet utxo {tx_hash}#{idx}: \
+                             {k:?} is {len} chars, need ≥ 56 (policy_id_hex || asset_name_hex)",
+                            tx_hash = u.tx_hash,
+                            idx = u.output_index,
+                            len = k.len(),
+                        ));
+                    }
+                    let (p, n) = k.split_at(56);
+                    assets.push((p.to_string(), n.to_string(), q));
+                }
+                out.push(DaoWalletUtxo {
+                    tx_hash_hex: u.tx_hash,
+                    output_index: u.output_index,
+                    lovelace: u.lovelace,
+                    assets,
+                });
+            }
+            out
+        };
 
         // ScriptRefs must be populated before this tool can build a tx.
         // For Sulkta the values are known from the audit; user must pass

@@ -179,9 +179,14 @@ pub async fn discover_scripts(
 
     // 2. StakeST policy from any stake UTxO at stakes_addr.
     //
-    // A stake UTxO carries (gov_token, qty) + (stake_st_token, 1). Filter to
-    // ones that have BOTH our gov-token AND a non-gov-token asset; the
-    // non-gov-token's policy_id is the StakeST policy.
+    // A stake UTxO carries (gov_token, qty) + (stake_st_token, 1).
+    //
+    // **AUDIT-H6 fix 2026-05-05:** Previous logic was "first non-gov-token
+    // asset on a stake UTxO" — would silently pick a wrong asset if anyone
+    // ever sent a junk NFT to a stake UTxO (Cardano allows this). Tighten:
+    // the StakeST minting policy mints with `asset_name = stake validator's
+    // script hash` per `Stake/Scripts.hs:188-190` (`pscriptHashToTokenName`).
+    // Match on that explicitly.
     match client.address_info(&cfg.stakes_addr).await {
         Ok(infos) => {
             let utxos = infos.into_iter().next().map(|i| i.utxo_set).unwrap_or_default();
@@ -197,8 +202,13 @@ pub async fn discover_scripts(
                 if !has_gov {
                     continue;
                 }
-                if let Some(other) = assets.iter().find(|a| a.policy_id != cfg.gov_token_policy) {
-                    found_stake_st = Some(other.policy_id.clone());
+                // Match on asset_name == stakes_validator_hash (StakeST tokens
+                // for THIS DAO's stakes will carry the stake validator hash
+                // as their asset name; junk tokens won't).
+                if let Some(stake_st) = assets.iter().find(|a| {
+                    a.policy_id != cfg.gov_token_policy && a.asset_name == stakes_hash
+                }) {
+                    found_stake_st = Some(stake_st.policy_id.clone());
                     break;
                 }
             }
@@ -206,7 +216,8 @@ pub async fn discover_scripts(
                 report.stake_st_policy = Some(p);
             } else {
                 report.gaps.push(
-                    "stake_st_policy: no stakes-addr UTxO carries (gov_token + StakeST) — \
+                    "stake_st_policy: no stakes-addr UTxO carries (gov_token + \
+                     StakeST_with_asset_name=stakes_validator_hash) — \
                      either no stakes exist yet OR stakes_addr is wrong"
                         .into(),
                 );
@@ -388,6 +399,7 @@ mod tests {
         let cfg = sulkta_cfg();
         let mut responses = std::collections::HashMap::new();
         // A fake stake UTxO at stakes_addr carrying gov-token + StakeST.
+        // StakeST asset_name == Sulkta stake validator hash (per H-6 fix).
         responses.insert(
             cfg.stakes_addr.clone(),
             vec![AddressInfo {
@@ -403,6 +415,7 @@ mod tests {
                         },
                         UtxoAsset {
                             policy_id: "732ff23ade752d46c903c16866b0cb3e2e977216db594bb47c434696".into(),
+                            // asset_name MUST match the stakes_addr's script hash for H-6 to pass:
                             asset_name: "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4".into(),
                             quantity: "1".into(),
                         },
@@ -527,5 +540,60 @@ mod tests {
         };
         apply_discovery(&mut cfg, &report);
         assert_eq!(cfg.stake_st_policy.as_deref(), Some("preexisting"));
+    }
+
+    /// Regression for AUDIT-H6: a stake UTxO with a junk third-party token
+    /// must NOT pollute StakeST detection. The StakeST is only detected
+    /// when its `asset_name == stakes_validator_script_hash`.
+    #[tokio::test]
+    async fn h6_junk_token_does_not_pollute_stake_st_detection() {
+        let cfg = sulkta_cfg();
+        let mut responses = std::collections::HashMap::new();
+        responses.insert(
+            cfg.stakes_addr.clone(),
+            vec![AddressInfo {
+                address: cfg.stakes_addr.clone(),
+                utxo_set: vec![AddressUtxo {
+                    tx_hash: "deadbeef".repeat(8),
+                    tx_index: 0,
+                    asset_list: Some(vec![
+                        UtxoAsset {
+                            policy_id: cfg.gov_token_policy.clone(),
+                            asset_name: cfg.gov_token_name_hex.clone(),
+                            quantity: "50".into(),
+                        },
+                        // Junk NFT — wrong asset_name. Must NOT be picked.
+                        UtxoAsset {
+                            policy_id: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffff".into(),
+                            asset_name: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef".into(),
+                            quantity: "1".into(),
+                        },
+                        // Real StakeST — asset_name matches stake validator hash.
+                        UtxoAsset {
+                            policy_id: "732ff23ade752d46c903c16866b0cb3e2e977216db594bb47c434696".into(),
+                            asset_name: "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4".into(),
+                            quantity: "1".into(),
+                        },
+                    ]),
+                    reference_script: None,
+                }],
+            }],
+        );
+        responses.insert(
+            MAINNET_AGORA_SHARED_DEPLOYER.into(),
+            vec![AddressInfo {
+                address: MAINNET_AGORA_SHARED_DEPLOYER.into(),
+                utxo_set: vec![],
+            }],
+        );
+        let client = StubClient { responses };
+        let report = discover_scripts(&cfg, &client, &[MAINNET_AGORA_SHARED_DEPLOYER])
+            .await
+            .unwrap();
+        // Picks the REAL StakeST (asset_name match), not the junk NFT.
+        assert_eq!(
+            report.stake_st_policy.as_deref(),
+            Some("732ff23ade752d46c903c16866b0cb3e2e977216db594bb47c434696")
+        );
     }
 }

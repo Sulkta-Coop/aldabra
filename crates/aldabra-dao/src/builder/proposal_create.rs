@@ -52,19 +52,27 @@ use crate::agora::stake::Credential;
 use crate::config::{DaoConfig, DaoNetwork};
 use crate::error::{DaoError, DaoResult};
 
-/// Generous default ExUnits — we burn slightly higher fees but avoid
-/// "missing budget" rejections. Refine via Koios `tx_evaluate` later.
+/// Per-script ExUnits budget for proposal_create.
 ///
-/// Same shape as `aldabra_core::DEFAULT_EX_UNITS` but two of them
-/// (one for the spend, one for the mint redeemer).
+/// **AUDIT-H2 fix 2026-05-05:** Original values were 14M mem / 10G steps
+/// each — equal to per-tx Conway max. With 3 plutus contracts firing
+/// (governor spend + stake spend + ProposalST mint), the total claim
+/// would exceed the per-tx cap and node rejects pre-phase-2.
+///
+/// The reference tx (`7c8db1432a07...`) used 1208B tx size + 573_553
+/// lovelace fee, suggesting much smaller ExUnits per script. Drop to
+/// ~5M mem / 2G steps each — gives ~15M / 6G total (still under the
+/// 14M / 10G per-tx cap; node may bump per-tx caps in newer Conway
+/// epochs). Refine via Koios `tx_evaluate` once we have a working
+/// unsigned tx to evaluate.
 pub const PROPOSAL_CREATE_SPEND_EX_UNITS: ExUnits = ExUnits {
-    mem: 14_000_000,
-    steps: 10_000_000_000,
+    mem: 5_000_000,
+    steps: 2_000_000_000,
 };
 
 pub const PROPOSAL_CREATE_MINT_EX_UNITS: ExUnits = ExUnits {
-    mem: 14_000_000,
-    steps: 10_000_000_000,
+    mem: 2_000_000,
+    steps: 1_000_000_000,
 };
 
 /// Conway-era min UTxO floor we apply to script outputs. Real value
