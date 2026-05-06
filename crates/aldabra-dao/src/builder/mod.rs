@@ -18,3 +18,4 @@
 //! |       |                       | live wallets already have stakes) |
 
 pub mod proposal_create;
+pub mod proposal_vote;

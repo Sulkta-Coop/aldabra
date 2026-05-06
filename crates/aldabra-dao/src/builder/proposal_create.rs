@@ -615,12 +615,15 @@ pub fn build_unsigned_proposal_create(
 }
 
 // ---------- helpers --------------------------------------------------------
+//
+// These are `pub(super)` so sibling builders (proposal_vote, proposal_advance,
+// etc.) can reuse them without re-implementing parse logic.
 
-fn parse_address(bech32: &str) -> DaoResult<Address> {
+pub(super) fn parse_address(bech32: &str) -> DaoResult<Address> {
     Address::from_bech32(bech32).map_err(|e| DaoError::Address(e.to_string()))
 }
 
-fn parse_tx_hash(hex_str: &str) -> DaoResult<Hash<32>> {
+pub(super) fn parse_tx_hash(hex_str: &str) -> DaoResult<Hash<32>> {
     let bytes = hex::decode(hex_str).map_err(|e| DaoError::Cbor(format!("tx_hash hex: {e}")))?;
     if bytes.len() != 32 {
         return Err(DaoError::Cbor(format!(
@@ -633,7 +636,7 @@ fn parse_tx_hash(hex_str: &str) -> DaoResult<Hash<32>> {
     Ok(Hash::from(arr))
 }
 
-fn parse_script_hash(hex_str: &str) -> DaoResult<Hash<28>> {
+pub(super) fn parse_script_hash(hex_str: &str) -> DaoResult<Hash<28>> {
     let bytes = hex::decode(hex_str).map_err(|e| DaoError::Cbor(format!("script_hash hex: {e}")))?;
     if bytes.len() != 28 {
         return Err(DaoError::Cbor(format!(
