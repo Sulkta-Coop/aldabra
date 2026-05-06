@@ -1253,7 +1253,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 [[package]]
 name = "pallas-addresses"
 version = "0.32.1"
-source = "git+http://192.168.0.5:3001/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
+source = "git+ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
 dependencies = [
  "base58",
  "bech32",
@@ -1268,7 +1268,7 @@ dependencies = [
 [[package]]
 name = "pallas-codec"
 version = "0.32.1"
-source = "git+http://192.168.0.5:3001/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
+source = "git+ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
 dependencies = [
  "hex",
  "minicbor",
@@ -1279,7 +1279,7 @@ dependencies = [
 [[package]]
 name = "pallas-crypto"
 version = "0.32.1"
-source = "git+http://192.168.0.5:3001/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
+source = "git+ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
 dependencies = [
  "cryptoxide",
  "hex",
@@ -1293,7 +1293,7 @@ dependencies = [
 [[package]]
 name = "pallas-primitives"
 version = "0.32.1"
-source = "git+http://192.168.0.5:3001/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
+source = "git+ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
 dependencies = [
  "base58",
  "bech32",
@@ -1308,7 +1308,7 @@ dependencies = [
 [[package]]
 name = "pallas-traverse"
 version = "0.32.1"
-source = "git+http://192.168.0.5:3001/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
+source = "git+ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
 dependencies = [
  "hex",
  "itertools",
@@ -1324,7 +1324,7 @@ dependencies = [
 [[package]]
 name = "pallas-txbuilder"
 version = "0.32.1"
-source = "git+http://192.168.0.5:3001/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
+source = "git+ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
 dependencies = [
  "hex",
  "pallas-addresses",
@@ -1341,7 +1341,7 @@ dependencies = [
 [[package]]
 name = "pallas-wallet"
 version = "0.32.1"
-source = "git+http://192.168.0.5:3001/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
+source = "git+ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git?branch=feat-aux-data#507fd9da15f1239ff2df866e0d7601d4518e83a3"
 dependencies = [
  "bech32",
  "bip39",
