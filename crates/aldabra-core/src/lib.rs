@@ -65,8 +65,8 @@ pub use plutus::{
 pub use stake::{build_signed_stake_delegation, parse_pool_id, STAKE_KEY_DEPOSIT_LOVELACE};
 pub use governance::{
     build_signed_drep_deregistration, build_signed_drep_registration,
-    build_signed_vote_delegation, parse_drep_target, DRepTarget,
-    DREP_REGISTRATION_DEPOSIT_LOVELACE,
+    build_signed_drep_vote_cast, build_signed_vote_delegation, parse_drep_target,
+    DRepTarget, VoteChoice, DREP_REGISTRATION_DEPOSIT_LOVELACE,
 };
 pub use tx::{
     build_signed_payment, build_signed_payment_with_assets, build_unsigned_payment,

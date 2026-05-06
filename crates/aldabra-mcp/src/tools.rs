@@ -388,6 +388,23 @@ pub struct DrepDeregisterArgs {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DrepVoteCastArgs {
+    /// Conway governance action's tx hash (64-char hex).
+    pub gov_action_tx_hash: String,
+    /// The action_index inside that tx (typically 0).
+    pub gov_action_index: u32,
+    /// One of "yes", "no", "abstain". Case-insensitive.
+    pub vote: String,
+    /// Optional CIP-100 anchor URL (off-chain rationale for the vote).
+    #[serde(default)]
+    pub anchor_url: Option<String>,
+    /// 64-char hex blake2b-256 of the anchor content. Required when
+    /// anchor_url is set.
+    #[serde(default)]
+    pub anchor_data_hash_hex: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct TxSummaryArgs {
     /// Hex-encoded Conway-era tx CBOR — unsigned, partially-signed,
     /// or fully signed. Decoded read-only and turned into a
@@ -1226,6 +1243,67 @@ impl WalletService {
             &ProtocolParams::default(),
         )
         .map_err(|e| format!("build/sign drep deregister: {e}"))?;
+        let tx_hash = self
+            .inner
+            .chain
+            .submit_tx(&cbor)
+            .await
+            .map_err(|e| format!("submit: {e}"))?;
+        Ok(tx_hash)
+    }
+
+    #[tool(
+        name = "wallet_drep_vote_cast",
+        description = "Conway: cast this wallet's DRep vote on a governance action. Args: gov_action_tx_hash (hex), gov_action_index (u32, typically 0), vote ('yes' | 'no' | 'abstain'), anchor_url (optional CIP-100 rationale URL), anchor_data_hash_hex (optional 64-char blake2b-256 hash; required if anchor_url set). The wallet's stake credential must already be registered as a DRep for the vote to count on chain. Returns submitted tx hash."
+    )]
+    async fn wallet_drep_vote_cast(
+        &self,
+        #[tool(aggr)] DrepVoteCastArgs {
+            gov_action_tx_hash,
+            gov_action_index,
+            vote,
+            anchor_url,
+            anchor_data_hash_hex,
+        }: DrepVoteCastArgs,
+    ) -> Result<String, String> {
+        let vote_choice = match vote.to_ascii_lowercase().as_str() {
+            "yes" => aldabra_core::VoteChoice::Yes,
+            "no" => aldabra_core::VoteChoice::No,
+            "abstain" => aldabra_core::VoteChoice::Abstain,
+            other => return Err(format!("vote must be yes/no/abstain, got {other:?}")),
+        };
+        let utxos = self
+            .inner
+            .chain
+            .get_utxos(&self.inner.address)
+            .await
+            .map_err(|e| format!("fetch utxos: {e}"))?;
+        if utxos.is_empty() {
+            return Err(format!("no utxos at wallet address {}", self.inner.address));
+        }
+        let inputs: Vec<InputUtxo> = utxos
+            .into_iter()
+            .map(|u| InputUtxo {
+                tx_hash_hex: u.tx_hash,
+                output_index: u.output_index,
+                lovelace: u.lovelace,
+                assets: u.assets,
+            })
+            .collect();
+        let cbor = aldabra_core::governance::build_signed_drep_vote_cast(
+            &self.inner.payment_key,
+            &self.inner.stake_key,
+            self.inner.network,
+            &inputs,
+            &self.inner.address,
+            &gov_action_tx_hash,
+            gov_action_index,
+            vote_choice,
+            anchor_url.as_deref(),
+            anchor_data_hash_hex.as_deref(),
+            &ProtocolParams::default(),
+        )
+        .map_err(|e| format!("build/sign vote cast: {e}"))?;
         let tx_hash = self
             .inner
             .chain
@@ -2990,7 +3068,7 @@ impl ServerHandler for WalletService {
         ServerInfo {
             capabilities: ServerCapabilities::builder().enable_tools().build(),
             instructions: Some(
-                "aldabra — Cardano lite wallet + DAO client over MCP. wallet_*: read (address/balance/utxos/network/stake_address), send (wallet_send with optional inline datum for script locks, wallet_send_unsigned + wallet_sign_partial + wallet_submit_signed_tx for cold/multi-sig, wallet_tx_status), mint (wallet_policy_create, wallet_mint with CIP-25 metadata, wallet_mint_cip68_nft for ref+user NFT pairs, wallet_mint_unsigned), Plutus (wallet_script_spend), stake (wallet_stake_delegate), Conway governance (wallet_vote_delegate to a DRep, wallet_drep_register / wallet_drep_deregister for becoming a DRep). chain_*: read-only Koios passthroughs (chain_tx_info, chain_address_info, chain_pool_list, chain_pool_info, chain_epoch_params, chain_asset_info, chain_account_info, chain_tip). dao_*: native Agora-on-Cardano DAO client. Multi-DAO via $ALDABRA_DATA/daos/<name>.json — register multiple DAOs (Sulkta, Bob's, Alice's), switch active with dao_use. Management: dao_register, dao_list, dao_use, dao_remove, dao_show. Live reads: dao_governor_state (thresholds + timing + nextProposalId), dao_stake_list (all stakes, filtered to the DAO's gov token), dao_my_stake (just this wallet's stake by pkh match). Write paths (unsigned-first; caller signs+submits): dao_proposal_create_unsigned (mint a new proposal), dao_proposal_cosign_unsigned (add wallet's stake as a Draft cosigner — multi-stake bridge), dao_proposal_vote_unsigned (vote on a VotingReady proposal), dao_proposal_advance_unsigned (state-machine push: Draft→VotingReady→Locked→Finished), dao_stake_destroy_unsigned (burn StakeST + return TRP). Each write tool pre-flights every Plutarch validator check client-side so failed txs don't burn fees.".into(),
+                "aldabra — Cardano lite wallet + DAO client over MCP. wallet_*: read (address/balance/utxos/network/stake_address), send (wallet_send with optional inline datum for script locks, wallet_send_unsigned + wallet_sign_partial + wallet_submit_signed_tx for cold/multi-sig, wallet_tx_status), mint (wallet_policy_create, wallet_mint with CIP-25 metadata, wallet_mint_cip68_nft for ref+user NFT pairs, wallet_mint_unsigned), Plutus (wallet_script_spend), stake (wallet_stake_delegate), Conway governance (wallet_vote_delegate to a DRep, wallet_drep_register / wallet_drep_deregister for becoming a DRep, wallet_drep_vote_cast for casting Yes/No/Abstain votes on governance actions). chain_*: read-only Koios passthroughs (chain_tx_info, chain_address_info, chain_pool_list, chain_pool_info, chain_epoch_params, chain_asset_info, chain_account_info, chain_tip). dao_*: native Agora-on-Cardano DAO client. Multi-DAO via $ALDABRA_DATA/daos/<name>.json — register multiple DAOs (Sulkta, Bob's, Alice's), switch active with dao_use. Management: dao_register, dao_list, dao_use, dao_remove, dao_show. Live reads: dao_governor_state (thresholds + timing + nextProposalId), dao_stake_list (all stakes, filtered to the DAO's gov token), dao_my_stake (just this wallet's stake by pkh match). Write paths (unsigned-first; caller signs+submits): dao_proposal_create_unsigned (mint a new proposal), dao_proposal_cosign_unsigned (add wallet's stake as a Draft cosigner — multi-stake bridge), dao_proposal_vote_unsigned (vote on a VotingReady proposal), dao_proposal_advance_unsigned (state-machine push: Draft→VotingReady→Locked→Finished), dao_stake_destroy_unsigned (burn StakeST + return TRP). Each write tool pre-flights every Plutarch validator check client-side so failed txs don't burn fees.".into(),
             ),
             ..Default::default()
         }
