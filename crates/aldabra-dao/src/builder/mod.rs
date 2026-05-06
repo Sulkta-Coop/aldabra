@@ -20,3 +20,5 @@
 pub mod proposal_create;
 pub mod proposal_vote;
 pub mod proposal_cosign;
+pub mod proposal_advance;
+pub mod stake_destroy;
