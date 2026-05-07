@@ -1654,6 +1654,8 @@ impl WalletService {
             }
         };
 
+        let wallet_pkh = self.inner.payment_key.public_key_hash();
+        let signers = [wallet_pkh];
         let core_args = CorePlutusMintArgs {
             required_inputs: &required,
             policy_cbor: &policy_cbor,
@@ -1665,6 +1667,7 @@ impl WalletService {
             dest_lovelace,
             dest_extra_assets: &core_extras,
             dest_inline_datum_cbor: datum_bytes.as_deref(),
+            additional_signers: &signers,
         };
 
         let unsigned = build_unsigned_plutus_mint(
