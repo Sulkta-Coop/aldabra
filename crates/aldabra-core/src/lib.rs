@@ -69,10 +69,12 @@ pub use governance::{
     DRepTarget, VoteChoice, DREP_REGISTRATION_DEPOSIT_LOVELACE,
 };
 pub use tx::{
-    build_signed_payment, build_signed_payment_with_assets, build_unsigned_payment,
-    build_unsigned_payment_with_assets, hex_decode, AssetSpec, InputUtxo, PaymentSummary,
-    ProtocolParams, UnsignedPayment,
+    build_signed_payment, build_signed_payment_extras, build_signed_payment_with_assets,
+    build_unsigned_payment, build_unsigned_payment_extras, build_unsigned_payment_with_assets,
+    hex_decode, AssetSpec, InputUtxo, PaymentSummary, ProtocolParams, ReferenceScriptSpec,
+    UnsignedPayment,
 };
+pub use pallas_txbuilder::ScriptKind;
 
 #[derive(Debug, Error)]
 pub enum WalletError {
