@@ -43,6 +43,7 @@ pub mod metadata;
 pub mod mint;
 pub mod plutus;
 pub mod plutus_cost_models;
+pub mod plutus_mint;
 pub mod sign;
 pub mod stake;
 pub mod tx;
@@ -61,6 +62,10 @@ pub use sign::add_witness;
 pub use plutus::{
     build_signed_plutus_spend, looks_like_script_address, PlutusExUnits, PlutusInput,
     PlutusVersion, DEFAULT_EX_UNITS, MIN_COLLATERAL_LOVELACE,
+};
+pub use plutus_mint::{
+    build_signed_plutus_mint, build_unsigned_plutus_mint, ExtraDestAsset, PlutusMintArgs,
+    PlutusMintAsset,
 };
 pub use stake::{build_signed_stake_delegation, parse_pool_id, STAKE_KEY_DEPOSIT_LOVELACE};
 pub use governance::{
