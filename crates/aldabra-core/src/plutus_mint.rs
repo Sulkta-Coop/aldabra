@@ -586,11 +586,28 @@ fn prepare_plutus_mint(
             .fee(fee)
             .network_id(network_id);
 
-        // PlutusV3 needs cost-model in script_data_hash. (Mirror of the
-        // PLUTUS-4 fix in plutus.rs::build_signed_plutus_spend.)
-        if let Some(cost_model) = params.plutus_v3_cost_model.as_deref() {
-            if matches!(args.policy_version, PlutusVersion::V3) {
-                staging = staging.language_view(kind, cost_model.to_vec());
+        // Plutus V1/V2/V3 each need their cost-model wired via
+        // language_view so pallas computes script_data_hash on the tx
+        // body. Without it, chain rejects with PPViewHashesDontMatch.
+        // Caught 2026-05-07 attempting Agora's V2 GST-policy bootstrap
+        // mint on preprod — earlier code only set language_view for
+        // V3 and every V2 mint hit the chain rejection.
+        match args.policy_version {
+            PlutusVersion::V2 => {
+                staging = staging.language_view(
+                    kind,
+                    crate::plutus_cost_models::PLUTUS_V2_COST_MODEL_PREPROD.to_vec(),
+                );
+            }
+            PlutusVersion::V3 => {
+                if let Some(cost_model) = params.plutus_v3_cost_model.as_deref() {
+                    staging = staging.language_view(kind, cost_model.to_vec());
+                }
+            }
+            PlutusVersion::V1 => {
+                // V1 cost model not yet provided in aldabra-core. If a
+                // V1 mint is ever needed, append PLUTUS_V1_COST_MODEL_PREPROD
+                // to plutus_cost_models.rs and add the matching arm here.
             }
         }
 
