@@ -154,8 +154,21 @@ pub struct ProposalAdvanceArgs {
     /// Wallet's payment-credential hash (28 bytes) — needed for the
     /// disclosed_signer; the funding utxo's vkey witness will sign.
     pub advancer_pkh: Vec<u8>,
-    /// Current chain tip slot.
+    /// Current chain tip slot. Used as the floor for `valid_from_slot`
+    /// when no caller override is supplied.
     pub tip_slot: u64,
+    /// Optional explicit `valid_from_slot` override. When `None`, the
+    /// builder uses `tip_slot`. Set this when the MCP layer (or any
+    /// other caller) needs to clamp the range to fit inside a phase
+    /// window — e.g. early Draft→VotingReady advance whose validity
+    /// range must sit fully inside the drafting period rather than
+    /// straddling drafting_end.
+    pub valid_from_slot_override: Option<u64>,
+    /// Optional explicit `invalid_from_slot` override (= validity
+    /// upper-bound, exclusive). When `None`, the builder uses
+    /// `tip_slot + VALIDITY_RANGE_SLOTS`. Pair with
+    /// `valid_from_slot_override` for phase-clamped advances.
+    pub invalid_from_slot_override: Option<u64>,
     /// Estimated total fee.
     pub fee_lovelace: u64,
 }
@@ -422,8 +435,24 @@ pub fn build_unsigned_proposal_advance(
         Some(ADVANCE_SPEND_EX_UNITS),
     );
 
-    staging = staging.valid_from_slot(args.tip_slot);
-    staging = staging.invalid_from_slot(args.tip_slot + VALIDITY_RANGE_SLOTS);
+    // Validity range. Honor caller-supplied overrides if set — that's
+    // how the MCP layer clamps the range to fit inside a phase window
+    // (e.g. early Draft→VotingReady advance must sit fully inside the
+    // drafting period). Default behavior (None overrides) keeps the
+    // legacy `[tip, tip + 1799]` range that's right for Sulkta-shape
+    // 30-min windows but fails on tighter/expired windows.
+    let valid_from = args.valid_from_slot_override.unwrap_or(args.tip_slot);
+    let invalid_from = args
+        .invalid_from_slot_override
+        .unwrap_or(args.tip_slot + VALIDITY_RANGE_SLOTS);
+    if invalid_from <= valid_from {
+        return Err(DaoError::State(format!(
+            "validity range degenerate: valid_from={valid_from}, invalid_from={invalid_from}; \
+             override values must satisfy invalid_from > valid_from"
+        )));
+    }
+    staging = staging.valid_from_slot(valid_from);
+    staging = staging.invalid_from_slot(invalid_from);
 
     let advancer_pkh_arr: [u8; 28] = args
         .advancer_pkh
@@ -587,6 +616,8 @@ mod tests {
             ],
             advancer_pkh: advancer_pkh(),
             tip_slot: 180_062_536,
+            valid_from_slot_override: None,
+            invalid_from_slot_override: None,
             fee_lovelace: 2_500_000,
         }
     }
