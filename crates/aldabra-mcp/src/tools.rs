@@ -2390,6 +2390,7 @@ impl WalletService {
             change_address: self.inner.address.clone(),
             wallet_utxos,
             starting_time_ms,
+            starting_time_slot: posix_ms_to_slot(cfg.network, starting_time_ms)?,
             tip_slot,
             governor_validator_ref,
             stake_validator_ref,
@@ -3364,6 +3365,19 @@ fn shelley_constants(network: DaoNetwork) -> (u64, i64) {
         DaoNetwork::Preprod => (PREPROD_SHELLEY_SLOT_ZERO, PREPROD_SHELLEY_POSIX_MS_ZERO),
         DaoNetwork::Preview => (PREVIEW_SHELLEY_SLOT_ZERO, PREVIEW_SHELLEY_POSIX_MS_ZERO),
     }
+}
+
+/// Convert POSIX milliseconds to an absolute slot for the given network.
+fn posix_ms_to_slot(network: DaoNetwork, posix_ms: i64) -> Result<u64, String> {
+    let (slot_zero, posix_ms_zero) = shelley_constants(network);
+    if posix_ms < posix_ms_zero {
+        return Err(format!(
+            "posix_ms {posix_ms} is pre-Shelley on {network:?} (< {posix_ms_zero})"
+        ));
+    }
+    let delta_ms = posix_ms - posix_ms_zero;
+    let delta_slots = (delta_ms / 1000) as u64;
+    Ok(slot_zero + delta_slots)
 }
 
 /// Convert an absolute slot to POSIX milliseconds for the given network.
