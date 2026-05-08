@@ -63,12 +63,27 @@ pub struct KoiosDiscoveryClient {
 
 impl KoiosDiscoveryClient {
     pub fn new(base_url: impl Into<String>) -> Self {
+        Self::with_bearer(base_url, None)
+    }
+
+    /// Same as [`Self::new`] but with an optional `Authorization: Bearer
+    /// <token>` default header for paid-tier Koios access. Bearer comes
+    /// from `ALDABRA_KOIOS_BEARER` env var only — never from disk.
+    pub fn with_bearer(base_url: impl Into<String>, bearer: Option<&str>) -> Self {
+        let mut builder =
+            reqwest::Client::builder().timeout(std::time::Duration::from_secs(30));
+        if let Some(token) = bearer {
+            let mut hdrs = reqwest::header::HeaderMap::new();
+            let value = format!("Bearer {token}");
+            let mut hv = reqwest::header::HeaderValue::from_str(&value)
+                .expect("ALDABRA_KOIOS_BEARER contains invalid header bytes");
+            hv.set_sensitive(true);
+            hdrs.insert(reqwest::header::AUTHORIZATION, hv);
+            builder = builder.default_headers(hdrs);
+        }
         Self {
             base_url: base_url.into(),
-            http: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(30))
-                .build()
-                .expect("reqwest client"),
+            http: builder.build().expect("reqwest client"),
         }
     }
 }

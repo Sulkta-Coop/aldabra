@@ -108,17 +108,43 @@ pub struct KoiosClient {
 }
 
 impl KoiosClient {
-    /// Construct a client with the default 10-second timeout.
+    /// Construct a client with the default 10-second timeout and no
+    /// bearer (public-tier; subject to free-tier daily quotas).
     pub fn new(base_url: impl Into<String>) -> Self {
-        Self::with_timeout(base_url, DEFAULT_TIMEOUT)
+        Self::with_timeout_and_bearer(base_url, DEFAULT_TIMEOUT, None)
     }
 
-    /// Construct a client with a custom request timeout.
+    /// Construct a client with a custom request timeout, no bearer.
     pub fn with_timeout(base_url: impl Into<String>, timeout: Duration) -> Self {
+        Self::with_timeout_and_bearer(base_url, timeout, None)
+    }
+
+    /// Construct a client with optional `Authorization: Bearer <token>`
+    /// applied to every request. Used for paid-tier Koios access — the
+    /// JWT comes from the operator-supplied `ALDABRA_KOIOS_BEARER` env
+    /// var (NEVER from the on-disk config, NEVER hardcoded). Pass
+    /// `None` for the free public tier.
+    pub fn with_timeout_and_bearer(
+        base_url: impl Into<String>,
+        timeout: Duration,
+        bearer: Option<&str>,
+    ) -> Self {
+        let mut builder = Client::builder().timeout(timeout);
+        if let Some(token) = bearer {
+            // Default header is applied to every request the client
+            // emits — request-level overrides still possible but no
+            // builder code path needs to remember to set it.
+            let mut hdrs = reqwest::header::HeaderMap::new();
+            let value = format!("Bearer {token}");
+            let mut hv = reqwest::header::HeaderValue::from_str(&value)
+                .expect("ALDABRA_KOIOS_BEARER contains invalid header bytes");
+            hv.set_sensitive(true);
+            hdrs.insert(reqwest::header::AUTHORIZATION, hv);
+            builder = builder.default_headers(hdrs);
+        }
         Self {
             base_url: base_url.into(),
-            http: Client::builder()
-                .timeout(timeout)
+            http: builder
                 .build()
                 .expect("reqwest client builds with rustls + json features"),
         }

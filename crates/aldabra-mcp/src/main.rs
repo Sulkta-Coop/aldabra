@@ -52,6 +52,7 @@ async fn run() -> Result<()> {
     tracing::info!(
         network = ?cfg.network,
         koios = %cfg.koios_base,
+        koios_bearer_set = cfg.koios_bearer.is_some(),
         account = cfg.account,
         index = cfg.index,
         data_dir = %cfg.data_dir.display(),
@@ -131,6 +132,7 @@ async fn run() -> Result<()> {
         cfg.network,
         address,
         cfg.koios_base,
+        cfg.koios_bearer,
         payment_key,
         stake_key,
         cfg.max_send_lovelace,

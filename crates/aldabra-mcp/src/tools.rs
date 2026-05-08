@@ -165,6 +165,12 @@ struct WalletInner {
     /// Cached Koios base url so `dao_discover_scripts` can spin up a
     /// `KoiosDiscoveryClient` on demand without a re-construction call.
     koios_base: String,
+    /// Cached Koios bearer token so on-demand `KoiosDiscoveryClient`
+    /// (and any future per-call client) inherits the same paid-tier
+    /// auth instead of falling back to free-tier and tripping daily
+    /// quotas. None = public tier. Sourced from env only — never from
+    /// disk; never logged.
+    koios_bearer: Option<String>,
 }
 
 impl WalletService {
@@ -172,22 +178,29 @@ impl WalletService {
         network: Network,
         address: String,
         koios_base: String,
+        koios_bearer: Option<String>,
         payment_key: PaymentKey,
         stake_key: StakeKey,
         max_send_lovelace: u64,
         data_dir: PathBuf,
     ) -> Self {
+        let bearer_ref = koios_bearer.as_deref();
         Self {
             inner: Arc::new(WalletInner {
                 network,
                 address,
-                chain: KoiosClient::new(koios_base.clone()),
+                chain: KoiosClient::with_timeout_and_bearer(
+                    koios_base.clone(),
+                    std::time::Duration::from_secs(10),
+                    bearer_ref,
+                ),
                 payment_key,
                 stake_key,
                 max_send_lovelace,
                 dao_store: DaoStore::new(&data_dir),
-                dao_reader: KoiosDaoReader::new(koios_base.clone()),
+                dao_reader: KoiosDaoReader::with_bearer(koios_base.clone(), bearer_ref),
                 koios_base,
+                koios_bearer,
             }),
         }
     }
@@ -2145,8 +2158,11 @@ impl WalletService {
         let mut deployers: Vec<&str> = vec![MAINNET_AGORA_SHARED_DEPLOYER];
         deployers.extend(extra.iter().map(|s| s.as_str()));
 
-        // Use the same Koios base URL as the wallet's chain backend.
-        let client = KoiosDiscoveryClient::new(self.inner.koios_base.clone());
+        // Use the same Koios base URL + bearer as the wallet's chain backend.
+        let client = KoiosDiscoveryClient::with_bearer(
+            self.inner.koios_base.clone(),
+            self.inner.koios_bearer.as_deref(),
+        );
         let report = discover_scripts(&cfg, &client, &deployers)
             .await
             .map_err(|e| e.to_string())?;

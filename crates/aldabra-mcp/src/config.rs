@@ -20,6 +20,13 @@ use thiserror::Error;
 pub struct Config {
     pub network: Network,
     pub koios_base: String,
+    /// Optional Koios bearer token (paid-tier JWT). Sourced from the
+    /// `ALDABRA_KOIOS_BEARER` env var only — never from the TOML file
+    /// or CLI args. Bearers are credentials and must not get persisted
+    /// alongside non-secret config. When set, every Koios request gets
+    /// `Authorization: Bearer <token>` and bypasses the public-tier
+    /// daily quota.
+    pub koios_bearer: Option<String>,
     pub account: u32,
     pub index: u32,
     pub data_dir: PathBuf,
@@ -138,6 +145,13 @@ impl Config {
             .or(file_cfg.koios_base)
             .unwrap_or_else(|| default_koios_for(network).to_string());
 
+        // Koios bearer is env-only — never sourced from disk. Empty
+        // string is treated as "no bearer" so that an unset systemd
+        // EnvironmentFile entry doesn't accidentally send `Bearer ""`.
+        let koios_bearer = std::env::var("ALDABRA_KOIOS_BEARER")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+
         let account = match std::env::var("ALDABRA_ACCOUNT") {
             Ok(s) => s
                 .parse::<u32>()
@@ -165,6 +179,7 @@ impl Config {
         Ok(Self {
             network,
             koios_base,
+            koios_bearer,
             account,
             index,
             data_dir,
