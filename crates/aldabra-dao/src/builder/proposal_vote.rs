@@ -61,7 +61,7 @@
 
 use pallas_codec::minicbor;
 use pallas_crypto::hash::Hash;
-use pallas_txbuilder::{BuildConway, Input, Output, StagingTransaction};
+use pallas_txbuilder::{BuildConway, Input, Output, ScriptKind, StagingTransaction};
 
 use crate::agora::proposal::{
     ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalVotes,
@@ -498,6 +498,13 @@ pub fn build_unsigned_proposal_vote(
     staging = staging.disclosed_signer(Hash::<28>::from(voter_pkh_arr));
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);
+
+    // Wire V2 cost model — same fix as proposal_create / proposal_advance / proposal_cosign.
+    // Without this the chain rejects with PPViewHashesDontMatch.
+    staging = staging.language_view(
+        ScriptKind::PlutusV2,
+        aldabra_core::plutus_cost_models::PLUTUS_V2_COST_MODEL_PREPROD.to_vec(),
+    );
 
     let built = staging
         .build_conway_raw()

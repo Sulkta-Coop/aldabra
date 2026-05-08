@@ -32,7 +32,7 @@
 
 use pallas_codec::minicbor;
 use pallas_crypto::hash::Hash;
-use pallas_txbuilder::{BuildConway, Input, Output, StagingTransaction};
+use pallas_txbuilder::{BuildConway, Input, Output, ScriptKind, StagingTransaction};
 
 use crate::agora::stake::{Credential, StakeRedeemer};
 use crate::config::{DaoConfig, DaoNetwork};
@@ -245,6 +245,13 @@ pub fn build_unsigned_stake_destroy(
     staging = staging.disclosed_signer(Hash::<28>::from(owner_pkh_arr));
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);
+
+    // Wire V2 cost model — same fix as the proposal builders.
+    // stake_validator + stakeSt policy are PlutusV2.
+    staging = staging.language_view(
+        ScriptKind::PlutusV2,
+        aldabra_core::plutus_cost_models::PLUTUS_V2_COST_MODEL_PREPROD.to_vec(),
+    );
 
     let built = staging
         .build_conway_raw()

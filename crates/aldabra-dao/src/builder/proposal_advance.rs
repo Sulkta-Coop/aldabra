@@ -68,7 +68,7 @@
 
 use pallas_codec::minicbor;
 use pallas_crypto::hash::Hash;
-use pallas_txbuilder::{BuildConway, Input, Output, StagingTransaction};
+use pallas_txbuilder::{BuildConway, Input, Output, ScriptKind, StagingTransaction};
 
 use crate::agora::proposal::{
     ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalThresholds,
@@ -436,6 +436,16 @@ pub fn build_unsigned_proposal_advance(
     staging = staging.disclosed_signer(Hash::<28>::from(advancer_pkh_arr));
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);
+
+    // Wire V2 cost model so pallas computes script_data_hash. Without
+    // this the chain rejects with PPViewHashesDontMatch — same trap
+    // proposal_create + plutus_mint hit. All Agora validators we
+    // witness here (proposal_validator, proposalSt policy when burning)
+    // are PlutusV2 on the preprod linker output.
+    staging = staging.language_view(
+        ScriptKind::PlutusV2,
+        aldabra_core::plutus_cost_models::PLUTUS_V2_COST_MODEL_PREPROD.to_vec(),
+    );
 
     let built = staging
         .build_conway_raw()
