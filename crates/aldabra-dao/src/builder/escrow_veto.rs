@@ -298,8 +298,16 @@ pub fn build_unsigned_escrow_veto(args: EscrowVetoArgs) -> DaoResult<UnsignedEsc
                     policy.len()
                 )));
             };
+            // LOW fix (2026-05-09 audit): `qty as u64` silently truncates
+            // negative i128 from CBOR. Use try_from so a corrupt or
+            // adversarial datum can't slip through with a wraparound.
+            let qty_u64 = u64::try_from(qty).map_err(|_| {
+                DaoError::State(format!(
+                    "deposit qty {qty} not representable as u64 (negative or > u64::MAX)"
+                ))
+            })?;
             out = out
-                .add_asset(policy_hash, name, qty as u64)
+                .add_asset(policy_hash, name, qty_u64)
                 .map_err(|e| DaoError::Backend(format!("refund add_asset: {e}")))?;
         }
         staging = staging.output(out);

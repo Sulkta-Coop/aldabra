@@ -66,6 +66,16 @@ RUN apt-get update && \
 
 COPY --from=builder /build/target/release/aldabra /usr/local/bin/aldabra
 
+# Escrow V3 validator CBOR (escrow_wip surface). Baked at /etc/aldabra/
+# escrow/validator.cbor.hex so MCP escrow_*_unsigned tools can pass it
+# via `validator_script_path`. The MCP arg-truncation bug at >4500 hex
+# chars makes the inline `validator_script_cbor_hex` option unusable
+# for the 7902-char compiled validator. Validator hash:
+# a8081acef26935d9b5f44b92052178e17301b6d6e6808c91c5b56f5d — check
+# against the file's compiled hash before invoking on-chain ops.
+COPY aiken-escrow/validator.cbor.hex /etc/aldabra/escrow/validator.cbor.hex
+COPY aiken-escrow/plutus.json /etc/aldabra/escrow/plutus.json
+
 # Default data dir — mount a volume here in compose / k8s / docker run.
 ENV ALDABRA_DATA=/var/lib/aldabra
 RUN mkdir -p /var/lib/aldabra && chmod 700 /var/lib/aldabra
