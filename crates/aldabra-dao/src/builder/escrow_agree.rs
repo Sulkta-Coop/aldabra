@@ -58,9 +58,7 @@ use crate::agora::escrow::{EscrowDatum, EscrowRedeemer, EscrowState, PKH_LEN};
 use crate::config::{DaoConfig, DaoNetwork};
 use crate::error::{DaoError, DaoResult};
 
-use super::escrow_deposit::{
-    EscrowUtxoIn, ESCROW_OUTPUT_MIN_LOVELACE, ESCROW_SPEND_EX_UNITS,
-};
+use super::escrow_deposit::{EscrowUtxoIn, ESCROW_OUTPUT_MIN_LOVELACE};
 use super::proposal_create::{
     parse_address, parse_script_hash, parse_tx_hash, WalletUtxo, MIN_COLLATERAL_LOVELACE,
 };
@@ -356,6 +354,7 @@ pub fn build_unsigned_escrow_agree(args: EscrowAgreeArgs) -> DaoResult<UnsignedE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::escrow_deposit::ESCROW_SPEND_EX_UNITS;
     use crate::agora::escrow::{EscrowDeposit, EscrowValue};
     use crate::config::ScriptRefs;
 

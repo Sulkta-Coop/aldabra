@@ -17,6 +17,13 @@ authors.workspace = true
 name = "aldabra"
 path = "src/main.rs"
 
+[features]
+default = []
+# Enable the escrow_wip feature surface (Aiken V3 escrow validator + 6 builders
+# + MCP tools). Mirrors aldabra-dao's escrow_wip — propagates the feature so
+# the MCP binary actually exposes escrow_* tools. WIP / UNAUDITED — preprod only.
+escrow_wip = ["aldabra-dao/escrow_wip"]
+
 [dependencies]
 aldabra-core = { path = "../aldabra-core" }
 aldabra-chain = { path = "../aldabra-chain" }

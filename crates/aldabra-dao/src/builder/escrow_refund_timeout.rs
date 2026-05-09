@@ -46,7 +46,7 @@ use crate::agora::escrow::{EscrowRedeemer, EscrowState, PKH_LEN};
 use crate::config::{DaoConfig, DaoNetwork};
 use crate::error::{DaoError, DaoResult};
 
-use super::escrow_deposit::{EscrowUtxoIn, ESCROW_SPEND_EX_UNITS};
+use super::escrow_deposit::EscrowUtxoIn;
 use super::escrow_veto::enterprise_address_for;
 use super::proposal_create::{
     parse_address, parse_script_hash, parse_tx_hash, WalletUtxo, MIN_COLLATERAL_LOVELACE,
@@ -320,6 +320,7 @@ pub fn build_unsigned_escrow_refund_timeout(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::escrow_deposit::ESCROW_SPEND_EX_UNITS;
     use crate::agora::escrow::{EscrowDatum, EscrowDeposit, EscrowValue};
     use crate::config::ScriptRefs;
 
