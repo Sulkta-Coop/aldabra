@@ -16,9 +16,7 @@
 use pallas_codec::utils::{KeyValuePairs, MaybeIndefArray};
 use pallas_primitives::PlutusData;
 
-use crate::agora::plutus_data::{
-    as_array, as_int, as_map, as_product, constr, int, product,
-};
+use crate::agora::plutus_data::{as_array, as_int, as_map, as_product, constr, int, product};
 use crate::agora::stake::Credential;
 use crate::error::{DaoError, DaoResult};
 
@@ -193,11 +191,8 @@ pub struct ProposalDatum {
 
 impl ProposalDatum {
     pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
-        let cosigners_pd: Vec<PlutusData> = self
-            .cosigners
-            .iter()
-            .map(|c| c.to_plutus_data())
-            .collect();
+        let cosigners_pd: Vec<PlutusData> =
+            self.cosigners.iter().map(|c| c.to_plutus_data()).collect();
         Ok(product(vec![
             int(self.proposal_id as i128)?,
             self.effects_raw.clone(),

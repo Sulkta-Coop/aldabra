@@ -250,14 +250,13 @@ pub fn build_unsigned_plutus_mint(
         params,
     )?;
     Ok(crate::tx::UnsignedPayment {
-        cbor_hex: built
-            .tx_bytes
-            .0
-            .iter()
-            .fold(String::with_capacity(built.tx_bytes.0.len() * 2), |mut s, b| {
+        cbor_hex: built.tx_bytes.0.iter().fold(
+            String::with_capacity(built.tx_bytes.0.len() * 2),
+            |mut s, b| {
                 s.push_str(&format!("{:02x}", b));
                 s
-            }),
+            },
+        ),
         summary,
     })
 }
@@ -380,11 +379,8 @@ fn prepare_plutus_mint(
     let mut held: std::collections::BTreeMap<String, u64> = Default::default();
     for u in &funding {
         for (k, v) in &u.assets {
-            *held.entry(k.clone()).or_insert(0) = held
-                .get(k)
-                .copied()
-                .unwrap_or(0)
-                .saturating_add(*v);
+            *held.entry(k.clone()).or_insert(0) =
+                held.get(k).copied().unwrap_or(0).saturating_add(*v);
         }
     }
     // Pull in UTxOs that contribute the needed assets.
@@ -406,11 +402,8 @@ fn prepare_plutus_mint(
         }
         if helps {
             for (k, v) in &u.assets {
-                *held.entry(k.clone()).or_insert(0) = held
-                    .get(k)
-                    .copied()
-                    .unwrap_or(0)
-                    .saturating_add(*v);
+                *held.entry(k.clone()).or_insert(0) =
+                    held.get(k).copied().unwrap_or(0).saturating_add(*v);
             }
             funding.push(u.clone());
         }
@@ -465,11 +458,8 @@ fn prepare_plutus_mint(
     let mut input_assets: std::collections::BTreeMap<String, u64> = Default::default();
     for u in &funding {
         for (k, v) in &u.assets {
-            *input_assets.entry(k.clone()).or_insert(0) = input_assets
-                .get(k)
-                .copied()
-                .unwrap_or(0)
-                .saturating_add(*v);
+            *input_assets.entry(k.clone()).or_insert(0) =
+                input_assets.get(k).copied().unwrap_or(0).saturating_add(*v);
         }
     }
 
@@ -502,11 +492,8 @@ fn prepare_plutus_mint(
         }
     }
     for (k, q) in &needed_extras {
-        *dest_assets.entry(k.clone()).or_insert(0) = dest_assets
-            .get(k)
-            .copied()
-            .unwrap_or(0)
-            .saturating_add(*q);
+        *dest_assets.entry(k.clone()).or_insert(0) =
+            dest_assets.get(k).copied().unwrap_or(0).saturating_add(*q);
     }
 
     // Change assets = input_assets minus dest extras (mint doesn't
@@ -529,116 +516,122 @@ fn prepare_plutus_mint(
     let funding_inputs: Vec<Input> = funding
         .iter()
         .map(|u| -> Result<_, WalletError> {
-            Ok(Input::new(parse_tx_hash(&u.tx_hash_hex)?, u.output_index as u64))
+            Ok(Input::new(
+                parse_tx_hash(&u.tx_hash_hex)?,
+                u.output_index as u64,
+            ))
         })
         .collect::<Result<_, _>>()?;
 
-    let build_with_fee = |fee: u64,
-                          change_lovelace: u64|
-     -> Result<StagingTransaction, WalletError> {
-        let mut staging = StagingTransaction::new();
-        for inp in &funding_inputs {
-            staging = staging.input(inp.clone());
-        }
-        staging = staging.collateral_input(collateral_input.clone());
-
-        // Dest output.
-        let mut dest_out = Output::new(dest_addr.clone(), args.dest_lovelace);
-        for (k, q) in &dest_assets {
-            if *q == 0 {
-                continue;
+    let build_with_fee =
+        |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
+            let mut staging = StagingTransaction::new();
+            for inp in &funding_inputs {
+                staging = staging.input(inp.clone());
             }
-            let pol_hex = &k[..56];
-            let name_hex = &k[56..];
-            let p = parse_policy_id(pol_hex)?;
-            let n = parse_asset_name(name_hex)?;
-            dest_out = dest_out
-                .add_asset(p, n, *q)
-                .map_err(|e| WalletError::Derivation(format!("dest add_asset: {e}")))?;
-        }
-        if let Some(d) = args.dest_inline_datum_cbor {
-            dest_out = dest_out.set_inline_datum(d.to_vec());
-        }
-        staging = staging.output(dest_out);
+            staging = staging.collateral_input(collateral_input.clone());
 
-        // Change output (only if needed).
-        let nonzero_change: std::collections::BTreeMap<String, u64> = change_assets
-            .iter()
-            .filter(|(_, q)| **q > 0)
-            .map(|(k, v)| (k.clone(), *v))
-            .collect();
-        if change_lovelace > 0 || !nonzero_change.is_empty() {
-            let mut change_out = Output::new(change_addr.clone(), change_lovelace);
-            for (k, q) in &nonzero_change {
+            // Dest output.
+            let mut dest_out = Output::new(dest_addr.clone(), args.dest_lovelace);
+            for (k, q) in &dest_assets {
+                if *q == 0 {
+                    continue;
+                }
                 let pol_hex = &k[..56];
                 let name_hex = &k[56..];
                 let p = parse_policy_id(pol_hex)?;
                 let n = parse_asset_name(name_hex)?;
-                change_out = change_out
+                dest_out = dest_out
                     .add_asset(p, n, *q)
-                    .map_err(|e| WalletError::Derivation(format!("change add_asset: {e}")))?;
+                    .map_err(|e| WalletError::Derivation(format!("dest add_asset: {e}")))?;
             }
-            staging = staging.output(change_out);
-        }
+            if let Some(d) = args.dest_inline_datum_cbor {
+                dest_out = dest_out.set_inline_datum(d.to_vec());
+            }
+            staging = staging.output(dest_out);
 
-        // Mint each asset.
-        for (name_bytes, qty) in &parsed_mint_assets {
+            // Change output (only if needed).
+            let nonzero_change: std::collections::BTreeMap<String, u64> = change_assets
+                .iter()
+                .filter(|(_, q)| **q > 0)
+                .map(|(k, v)| (k.clone(), *v))
+                .collect();
+            if change_lovelace > 0 || !nonzero_change.is_empty() {
+                let mut change_out = Output::new(change_addr.clone(), change_lovelace);
+                for (k, q) in &nonzero_change {
+                    let pol_hex = &k[..56];
+                    let name_hex = &k[56..];
+                    let p = parse_policy_id(pol_hex)?;
+                    let n = parse_asset_name(name_hex)?;
+                    change_out = change_out
+                        .add_asset(p, n, *q)
+                        .map_err(|e| WalletError::Derivation(format!("change add_asset: {e}")))?;
+                }
+                staging = staging.output(change_out);
+            }
+
+            // Mint each asset.
+            for (name_bytes, qty) in &parsed_mint_assets {
+                staging = staging
+                    .mint_asset(policy_hash, name_bytes.clone(), *qty)
+                    .map_err(|e| WalletError::Derivation(format!("mint_asset: {e}")))?;
+            }
+
+            // Inline policy script witness + redeemer.
+            let kind: ScriptKind = match args.policy_version {
+                PlutusVersion::V1 => ScriptKind::PlutusV1,
+                PlutusVersion::V2 => ScriptKind::PlutusV2,
+                PlutusVersion::V3 => ScriptKind::PlutusV3,
+            };
             staging = staging
-                .mint_asset(policy_hash, name_bytes.clone(), *qty)
-                .map_err(|e| WalletError::Derivation(format!("mint_asset: {e}")))?;
-        }
+                .script(kind, args.policy_cbor.to_vec())
+                .add_mint_redeemer(
+                    policy_hash,
+                    args.redeemer_cbor.to_vec(),
+                    Some(args.ex_units.into()),
+                )
+                .fee(fee)
+                .network_id(network_id);
 
-        // Inline policy script witness + redeemer.
-        let kind: ScriptKind = match args.policy_version {
-            PlutusVersion::V1 => ScriptKind::PlutusV1,
-            PlutusVersion::V2 => ScriptKind::PlutusV2,
-            PlutusVersion::V3 => ScriptKind::PlutusV3,
-        };
-        staging = staging
-            .script(kind, args.policy_cbor.to_vec())
-            .add_mint_redeemer(
-                policy_hash,
-                args.redeemer_cbor.to_vec(),
-                Some(args.ex_units.into()),
-            )
-            .fee(fee)
-            .network_id(network_id);
-
-        for pkh in args.additional_signers {
-            staging = staging.disclosed_signer(*pkh);
-        }
-
-        // Plutus V1/V2/V3 each need their cost-model wired via
-        // language_view so pallas computes script_data_hash on the tx
-        // body. Without it, chain rejects with PPViewHashesDontMatch.
-        // Caught 2026-05-07 attempting Agora's V2 GST-policy bootstrap
-        // mint on preprod — earlier code only set language_view for
-        // V3 and every V2 mint hit the chain rejection.
-        match args.policy_version {
-            PlutusVersion::V2 => {
-                staging = staging.language_view(
-                    kind,
-                    crate::plutus_cost_models::PLUTUS_V2_COST_MODEL_PREPROD.to_vec(),
-                );
+            for pkh in args.additional_signers {
+                staging = staging.disclosed_signer(*pkh);
             }
-            PlutusVersion::V3 => {
-                if let Some(cost_model) = params.plutus_v3_cost_model.as_deref() {
-                    staging = staging.language_view(kind, cost_model.to_vec());
+
+            // Plutus V1/V2/V3 each need their cost-model wired via
+            // language_view so pallas computes script_data_hash on the tx
+            // body. Without it, chain rejects with PPViewHashesDontMatch.
+            // Caught 2026-05-07 attempting Agora's V2 GST-policy bootstrap
+            // mint on preprod — earlier code only set language_view for
+            // V3 and every V2 mint hit the chain rejection.
+            match args.policy_version {
+                PlutusVersion::V2 => {
+                    staging = staging.language_view(
+                        kind,
+                        crate::plutus_cost_models::PLUTUS_V2_COST_MODEL_PREPROD.to_vec(),
+                    );
+                }
+                PlutusVersion::V3 => {
+                    if let Some(cost_model) = params.plutus_v3_cost_model.as_deref() {
+                        staging = staging.language_view(kind, cost_model.to_vec());
+                    }
+                }
+                PlutusVersion::V1 => {
+                    // V1 cost model not yet provided in aldabra-core. If a
+                    // V1 mint is ever needed, append PLUTUS_V1_COST_MODEL_PREPROD
+                    // to plutus_cost_models.rs and add the matching arm here.
                 }
             }
-            PlutusVersion::V1 => {
-                // V1 cost model not yet provided in aldabra-core. If a
-                // V1 mint is ever needed, append PLUTUS_V1_COST_MODEL_PREPROD
-                // to plutus_cost_models.rs and add the matching arm here.
-            }
-        }
 
-        Ok(staging)
-    };
+            Ok(staging)
+        };
 
     // Pass 1.
     let token_change = !change_assets.values().all(|v| *v == 0);
-    let need_change_min = if token_change { params.min_utxo_lovelace } else { 0 };
+    let need_change_min = if token_change {
+        params.min_utxo_lovelace
+    } else {
+        0
+    };
     let change_pass1 = total_in
         .checked_sub(args.dest_lovelace.saturating_add(fee_pass1))
         .filter(|c| *c >= need_change_min)

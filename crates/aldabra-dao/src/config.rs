@@ -46,17 +46,14 @@ use crate::error::{DaoError, DaoResult};
 /// breakage if the core crate's Network enum gains variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum DaoNetwork {
+    #[default]
     Mainnet,
     Preprod,
     Preview,
 }
 
-impl Default for DaoNetwork {
-    fn default() -> Self {
-        Self::Mainnet
-    }
-}
 
 /// One named DAO. Captures every Sulkta-specific value as an
 /// instance field so the rest of the crate is config-driven.
@@ -113,7 +110,6 @@ pub struct DaoConfig {
     // All optional: existing configs registered before Phase 4 still load.
     // The dao_discover_scripts MCP tool fills these in by inspecting on-chain
     // state at the governor / stakes / treasury addresses.
-
     /// Proposal validator address (bech32). Where new proposal UTxOs land.
     /// Different from stakes_addr / governor_addr — separate parameterized
     /// validator. Discoverable from any tx that created a proposal.
@@ -185,9 +181,7 @@ impl DaoConfig {
                 self.gov_token_name_hex
             )));
         }
-        if self.treasury_ref_config.len() != 56
-            || hex::decode(&self.treasury_ref_config).is_err()
-        {
+        if self.treasury_ref_config.len() != 56 || hex::decode(&self.treasury_ref_config).is_err() {
             return Err(DaoError::Config(format!(
                 "treasury_ref_config {:?} is not 56 hex chars",
                 self.treasury_ref_config
@@ -273,7 +267,10 @@ impl DaoStore {
     pub fn load(&self, name: &str) -> DaoResult<DaoConfig> {
         let path = self.config_path(name);
         let bytes = fs::read(&path).map_err(|_| {
-            DaoError::Config(format!("DAO {name:?} not registered (no {})", path.display()))
+            DaoError::Config(format!(
+                "DAO {name:?} not registered (no {})",
+                path.display()
+            ))
         })?;
         let cfg: DaoConfig = serde_json::from_slice(&bytes)?;
         cfg.validate()?;
@@ -329,8 +326,8 @@ impl DaoStore {
     /// Read the active DAO marker. Errors if no DAO is active.
     pub fn get_active(&self) -> DaoResult<ActiveDao> {
         let path = self.active_path();
-        let bytes = fs::read(&path)
-            .map_err(|_| DaoError::Config("no active DAO selected".into()))?;
+        let bytes =
+            fs::read(&path).map_err(|_| DaoError::Config("no active DAO selected".into()))?;
         let name = String::from_utf8(bytes)
             .map_err(|e| DaoError::Config(format!(".active is not valid UTF-8: {e}")))?;
         let name = name.trim().to_string();
@@ -367,12 +364,10 @@ mod tests {
             treasury_addr: "addr1wx2xrpft9f97ggz4u5yrkev4u340fzfsrqama95kp8l2v6qll696y".into(),
             gov_token_policy: "9c4bd4a90cdb73d9ff681215ecf7dea9fb183d916d30487d17098e05".into(),
             gov_token_name_hex: "546572726170696e".into(),
-            initial_spend:
-                "5a7e33f6c399a09b74d607397a20b105e6e1462dd67c6569fa7549eafcfe8cc5#0"
-                    .into(),
+            initial_spend: "5a7e33f6c399a09b74d607397a20b105e6e1462dd67c6569fa7549eafcfe8cc5#0"
+                .into(),
             max_cosigners: 5,
-            treasury_ref_config:
-                "d9a1cdac8d196ad9303e0faedba992ff31f5bc2186740c362686cfad".into(),
+            treasury_ref_config: "d9a1cdac8d196ad9303e0faedba992ff31f5bc2186740c362686cfad".into(),
             network: DaoNetwork::Mainnet,
             proposal_addr: None,
             stake_st_policy: None,

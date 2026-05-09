@@ -200,8 +200,7 @@ pub fn load_or_create_root_key(data_dir: &Path) -> Result<RootKey> {
 
     eprintln!("aldabra: no key found at {}", data_dir.display());
     eprintln!("first-run bootstrap — this writes an encrypted mnemonic to disk.\n");
-    fs::create_dir_all(data_dir)
-        .with_context(|| format!("creating {}", data_dir.display()))?;
+    fs::create_dir_all(data_dir).with_context(|| format!("creating {}", data_dir.display()))?;
 
     eprint!("paste 24-word BIP-39 mnemonic (visible) and press Enter: ");
     std::io::stderr().flush().ok();
@@ -244,8 +243,7 @@ pub fn import_root_xprv(data_dir: &Path) -> Result<RootKey> {
             xprv_path.display()
         ));
     }
-    fs::create_dir_all(data_dir)
-        .with_context(|| format!("creating {}", data_dir.display()))?;
+    fs::create_dir_all(data_dir).with_context(|| format!("creating {}", data_dir.display()))?;
 
     eprint!("paste root_xsk1... bech32 root extended secret key and press Enter: ");
     std::io::stderr().flush().ok();
@@ -300,8 +298,7 @@ pub fn generate_and_save_root_key(data_dir: &Path) -> Result<RootKey> {
             path.display()
         ));
     }
-    fs::create_dir_all(data_dir)
-        .with_context(|| format!("creating {}", data_dir.display()))?;
+    fs::create_dir_all(data_dir).with_context(|| format!("creating {}", data_dir.display()))?;
 
     let (mnemonic, phrase) = Mnemonic::generate()?;
     eprintln!("================ ALDABRA: NEW 24-WORD MNEMONIC ================");
@@ -397,21 +394,13 @@ mod tests {
             .unwrap()
             .into_root_key()
             .unwrap();
-        let addr_a = aldabra_core::derive_base_address(
-            &root_a,
-            aldabra_core::Network::Mainnet,
-            0,
-            0,
-        )
-        .unwrap();
+        let addr_a =
+            aldabra_core::derive_base_address(&root_a, aldabra_core::Network::Mainnet, 0, 0)
+                .unwrap();
         let root_b = RootKey::from_root_xsk_bech32(&decrypted).unwrap();
-        let addr_b = aldabra_core::derive_base_address(
-            &root_b,
-            aldabra_core::Network::Mainnet,
-            0,
-            0,
-        )
-        .unwrap();
+        let addr_b =
+            aldabra_core::derive_base_address(&root_b, aldabra_core::Network::Mainnet, 0, 0)
+                .unwrap();
         assert_eq!(
             addr_a, addr_b,
             "xprv import must derive the same address as mnemonic import"

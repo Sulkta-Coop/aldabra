@@ -56,12 +56,10 @@ use pallas_crypto::hash::Hash;
 use pallas_txbuilder::{BuildConway, Input, Output, ScriptKind, StagingTransaction};
 
 use crate::agora::proposal::{
-    ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalThresholds,
-    ProposalTimingConfig, ProposalVotes,
+    ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalThresholds, ProposalTimingConfig,
+    ProposalVotes,
 };
-use crate::agora::stake::{
-    Credential, ProposalAction, ProposalLock, StakeDatum, StakeRedeemer,
-};
+use crate::agora::stake::{Credential, ProposalAction, ProposalLock, StakeDatum, StakeRedeemer};
 use crate::config::{DaoConfig, DaoNetwork};
 use crate::error::{DaoError, DaoResult};
 
@@ -128,9 +126,7 @@ pub(super) fn insert_unique_sorted(
     // Check for duplicate.
     for c in list {
         if key(c) == new_key {
-            return Err(DaoError::State(format!(
-                "credential already in cosigner list — pinsertUniqueBy would reject"
-            )));
+            return Err(DaoError::State("credential already in cosigner list — pinsertUniqueBy would reject".to_string()));
         }
     }
     // Find insertion point.
@@ -184,8 +180,7 @@ pub fn build_unsigned_proposal_cosign(
 
     // (4) Insert cosigner into sorted-unique list. Errors on duplicate.
     let cosigner_cred = Credential::PubKey(args.cosigner_pkh.clone());
-    let new_cosigners =
-        insert_unique_sorted(&args.proposal.datum.cosigners, &cosigner_cred)?;
+    let new_cosigners = insert_unique_sorted(&args.proposal.datum.cosigners, &cosigner_cred)?;
 
     // (5) Length check.
     if (new_cosigners.len() as u32) > args.cfg.max_cosigners {
@@ -221,14 +216,11 @@ pub fn build_unsigned_proposal_cosign(
     let funding = ada_only
         .iter()
         .find(|u| {
-            !(u.tx_hash_hex == collateral.tx_hash_hex
-                && u.output_index == collateral.output_index)
+            !(u.tx_hash_hex == collateral.tx_hash_hex && u.output_index == collateral.output_index)
         })
         .cloned()
         .ok_or_else(|| {
-            DaoError::State(
-                "need a SECOND ada-only wallet UTxO to fund the spend".into(),
-            )
+            DaoError::State("need a SECOND ada-only wallet UTxO to fund the spend".into())
         })?;
 
     // ---- compute new datums ---------------------------------------------
@@ -253,7 +245,9 @@ pub fn build_unsigned_proposal_cosign(
         effects_raw: args.proposal.datum.effects_raw.clone(),
         status: args.proposal.datum.status,
         cosigners: new_cosigners.clone(),
-        thresholds: ProposalThresholds { ..args.proposal.datum.thresholds.clone() },
+        thresholds: ProposalThresholds {
+            ..args.proposal.datum.thresholds.clone()
+        },
         votes: ProposalVotes(args.proposal.datum.votes.0.clone()),
         timing_config: ProposalTimingConfig {
             ..args.proposal.datum.timing_config.clone()
@@ -270,9 +264,8 @@ pub fn build_unsigned_proposal_cosign(
 
     // ---- redeemers -------------------------------------------------------
 
-    let stake_spend_redeemer_cbor =
-        minicbor::to_vec(&StakeRedeemer::PermitVote.to_plutus_data()?)
-            .map_err(|e| DaoError::Cbor(format!("stake redeemer encode: {e}")))?;
+    let stake_spend_redeemer_cbor = minicbor::to_vec(&StakeRedeemer::PermitVote.to_plutus_data()?)
+        .map_err(|e| DaoError::Cbor(format!("stake redeemer encode: {e}")))?;
     let proposal_spend_redeemer_cbor =
         minicbor::to_vec(&ProposalRedeemer::Cosign.to_plutus_data()?)
             .map_err(|e| DaoError::Cbor(format!("proposal redeemer encode: {e}")))?;
@@ -305,9 +298,12 @@ pub fn build_unsigned_proposal_cosign(
     // ---- assemble StagingTransaction -------------------------------------
 
     let stakes_addr = parse_address(&args.cfg.stakes_addr)?;
-    let proposal_addr = parse_address(args.cfg.proposal_addr.as_deref().ok_or_else(|| {
-        DaoError::Config("proposal_addr not set on DaoConfig".into())
-    })?)?;
+    let proposal_addr = parse_address(
+        args.cfg
+            .proposal_addr
+            .as_deref()
+            .ok_or_else(|| DaoError::Config("proposal_addr not set on DaoConfig".into()))?,
+    )?;
     let change_addr = parse_address(&args.change_address)?;
 
     let stake_input = Input::new(
@@ -318,7 +314,10 @@ pub fn build_unsigned_proposal_cosign(
         parse_tx_hash(&args.proposal.tx_hash_hex)?,
         args.proposal.output_index as u64,
     );
-    let funding_input = Input::new(parse_tx_hash(&funding.tx_hash_hex)?, funding.output_index as u64);
+    let funding_input = Input::new(
+        parse_tx_hash(&funding.tx_hash_hex)?,
+        funding.output_index as u64,
+    );
     let collateral_input = Input::new(
         parse_tx_hash(&collateral.tx_hash_hex)?,
         collateral.output_index as u64,
@@ -332,14 +331,20 @@ pub fn build_unsigned_proposal_cosign(
         args.proposal_validator_ref.output_index as u64,
     );
 
-    let stake_st_policy_hash = parse_script_hash(args.cfg.stake_st_policy.as_deref().ok_or_else(|| {
-        DaoError::Config("stake_st_policy not set on DaoConfig".into())
-    })?)?;
+    let stake_st_policy_hash = parse_script_hash(
+        args.cfg
+            .stake_st_policy
+            .as_deref()
+            .ok_or_else(|| DaoError::Config("stake_st_policy not set on DaoConfig".into()))?,
+    )?;
     let stake_st_asset_name = hex::decode(&args.stake_in.stake_st_asset_name_hex)
         .map_err(|e| DaoError::Config(format!("stake_st_asset_name_hex decode: {e}")))?;
-    let proposal_st_policy_hash = parse_script_hash(args.cfg.proposal_st_policy.as_deref().ok_or_else(|| {
-        DaoError::Config("proposal_st_policy not set on DaoConfig".into())
-    })?)?;
+    let proposal_st_policy_hash = parse_script_hash(
+        args.cfg
+            .proposal_st_policy
+            .as_deref()
+            .ok_or_else(|| DaoError::Config("proposal_st_policy not set on DaoConfig".into()))?,
+    )?;
     let proposal_st_asset_name = hex::decode(&args.proposal.proposal_st_asset_name_hex)
         .map_err(|e| DaoError::Config(format!("proposal_st_asset_name_hex decode: {e}")))?;
     let gov_token_policy_hash = parse_script_hash(&args.cfg.gov_token_policy)?;
@@ -354,11 +359,13 @@ pub fn build_unsigned_proposal_cosign(
     let new_stake_output = Output::new(stakes_addr, new_stake_lovelace)
         .set_inline_datum(new_stake_datum_cbor.clone())
         .add_asset(stake_st_policy_hash, stake_st_asset_name, 1)
-        .and_then(|o| o.add_asset(
-            gov_token_policy_hash,
-            gov_token_name_bytes,
-            args.stake_in.gov_token_qty,
-        ))
+        .and_then(|o| {
+            o.add_asset(
+                gov_token_policy_hash,
+                gov_token_name_bytes,
+                args.stake_in.gov_token_qty,
+            )
+        })
         .map_err(|e| DaoError::Backend(format!("add stake-output assets: {e}")))?;
 
     let new_proposal_output = Output::new(proposal_addr, new_proposal_lovelace)
@@ -403,14 +410,12 @@ pub fn build_unsigned_proposal_cosign(
     staging = staging.valid_from_slot(args.tip_slot);
     staging = staging.invalid_from_slot(args.tip_slot + VALIDITY_RANGE_SLOTS);
 
-    let cosigner_pkh_arr: [u8; 28] = args
-        .cosigner_pkh
-        .as_slice()
-        .try_into()
-        .map_err(|_| DaoError::Datum(format!(
+    let cosigner_pkh_arr: [u8; 28] = args.cosigner_pkh.as_slice().try_into().map_err(|_| {
+        DaoError::Datum(format!(
             "cosigner_pkh must be 28 bytes, got {}",
             args.cosigner_pkh.len()
-        )))?;
+        ))
+    })?;
     staging = staging.disclosed_signer(Hash::<28>::from(cosigner_pkh_arr));
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);
@@ -458,17 +463,19 @@ mod tests {
         hex::decode("84d08bace7a5f23591d80e91dccd43fa3ea55a8d974f208842b6f2f3").unwrap()
     }
 
-    fn other_pkh_a() -> Vec<u8> { vec![0x10u8; 28] }
-    fn other_pkh_b() -> Vec<u8> { vec![0xf0u8; 28] }
+    fn other_pkh_a() -> Vec<u8> {
+        vec![0x10u8; 28]
+    }
+    fn other_pkh_b() -> Vec<u8> {
+        vec![0xf0u8; 28]
+    }
 
     fn sample_proposal_datum() -> ProposalDatum {
         ProposalDatum {
             proposal_id: 1,
             effects_raw: constr(0, vec![]),
             status: ProposalStatus::Draft,
-            cosigners: vec![
-                Credential::PubKey(other_pkh_a()),
-            ],
+            cosigners: vec![Credential::PubKey(other_pkh_a())],
             thresholds: ProposalThresholds {
                 execute: 20,
                 create: 100,
@@ -598,7 +605,10 @@ mod tests {
     fn rejects_duplicate_cosigner() {
         let mut args = sample_args();
         // Add cosigner_pkh as already-present cosigner.
-        args.proposal.datum.cosigners.push(Credential::PubKey(cosigner_pkh()));
+        args.proposal
+            .datum
+            .cosigners
+            .push(Credential::PubKey(cosigner_pkh()));
         let err = build_unsigned_proposal_cosign(args).unwrap_err();
         assert!(err.to_string().contains("already in cosigner list"));
     }

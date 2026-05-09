@@ -78,7 +78,10 @@ impl ProposalAction {
     pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
         Ok(match self {
             ProposalAction::Created => constr(0, vec![]),
-            ProposalAction::Voted { result_tag, posix_time } => constr(
+            ProposalAction::Voted {
+                result_tag,
+                posix_time,
+            } => constr(
                 1,
                 vec![int(*result_tag as i128)?, int(*posix_time as i128)?],
             ),
@@ -106,7 +109,10 @@ impl ProposalAction {
                 }
                 let result_tag = as_int(&fields[0])? as i64;
                 let posix_time = as_int(&fields[1])? as i64;
-                ProposalAction::Voted { result_tag, posix_time }
+                ProposalAction::Voted {
+                    result_tag,
+                    posix_time,
+                }
             }
             2 => {
                 if !fields.is_empty() {
@@ -154,7 +160,10 @@ impl ProposalLock {
         }
         let proposal_id = as_int(&fields[0])? as i64;
         let action = ProposalAction::from_plutus_data(&fields[1])?;
-        Ok(ProposalLock { proposal_id, action })
+        Ok(ProposalLock {
+            proposal_id,
+            action,
+        })
     }
 }
 
@@ -217,12 +226,10 @@ impl StakeDatum {
             match (j, f.len()) {
                 (0, 1) => Some(Credential::from_plutus_data(&f[0])?),
                 (1, 0) => None,
-                _ => {
-                    return Err(DaoError::Datum(format!(
-                        "Maybe<Credential> expects Constr 0[1] | 1[0], got Constr {j} with {} fields",
-                        f.len()
-                    )))
-                }
+                _ => return Err(DaoError::Datum(format!(
+                    "Maybe<Credential> expects Constr 0[1] | 1[0], got Constr {j} with {} fields",
+                    f.len()
+                ))),
             }
         };
         let locked_by = as_array(&fields[3])?
@@ -352,7 +359,8 @@ mod tests {
     #[test]
     fn decodes_sulkta_live_kayos_stake() {
         use pallas_primitives::PlutusData;
-        let cbor_hex = "9f1832d8799f581c84d08bace7a5f23591d80e91dccd43fa3ea55a8d974f208842b6f2f3ffd87a8080ff";
+        let cbor_hex =
+            "9f1832d8799f581c84d08bace7a5f23591d80e91dccd43fa3ea55a8d974f208842b6f2f3ffd87a8080ff";
         let bytes = hex::decode(cbor_hex).unwrap();
         let pd: PlutusData = pallas_codec::minicbor::decode(&bytes).unwrap();
         let stake = StakeDatum::from_plutus_data(&pd).expect("decode Kayos stake");
@@ -371,7 +379,7 @@ mod tests {
         // Plutus-structurally-equal so the validator's `==` accepts
         // either. The meaningful invariant is: round-trip preserves
         // every typed field, no silent drift across encode/decode.
-        let re_encoded = pallas_codec::minicbor::to_vec(&stake.to_plutus_data().unwrap()).unwrap();
+        let re_encoded = pallas_codec::minicbor::to_vec(stake.to_plutus_data().unwrap()).unwrap();
         let re_pd: pallas_primitives::PlutusData =
             pallas_codec::minicbor::decode(&re_encoded).unwrap();
         let round_tripped = StakeDatum::from_plutus_data(&re_pd).expect("re-decode");
@@ -384,7 +392,8 @@ mod tests {
     #[test]
     fn decodes_sulkta_live_cobb_stake() {
         use pallas_primitives::PlutusData;
-        let cbor_hex = "9f18fad8799f581cc5e3425f44c1909b6caab4d80d88aebe85f328bd209eeab03ca2bfdaffd87a8080ff";
+        let cbor_hex =
+            "9f18fad8799f581cc5e3425f44c1909b6caab4d80d88aebe85f328bd209eeab03ca2bfdaffd87a8080ff";
         let bytes = hex::decode(cbor_hex).unwrap();
         let pd: PlutusData = pallas_codec::minicbor::decode(&bytes).unwrap();
         let stake = StakeDatum::from_plutus_data(&pd).expect("decode Cobb stake");
@@ -396,7 +405,7 @@ mod tests {
         assert!(stake.delegated_to.is_none());
         assert!(stake.locked_by.is_empty());
 
-        let re_encoded = pallas_codec::minicbor::to_vec(&stake.to_plutus_data().unwrap()).unwrap();
+        let re_encoded = pallas_codec::minicbor::to_vec(stake.to_plutus_data().unwrap()).unwrap();
         let re_pd: pallas_primitives::PlutusData =
             pallas_codec::minicbor::decode(&re_encoded).unwrap();
         let round_tripped = StakeDatum::from_plutus_data(&re_pd).expect("re-decode");
@@ -410,7 +419,10 @@ mod tests {
             (StakeRedeemer::Destroy, 1),
             (StakeRedeemer::PermitVote, 2),
             (StakeRedeemer::RetractVotes, 3),
-            (StakeRedeemer::DelegateTo(Credential::PubKey(vec![0u8; 28])), 4),
+            (
+                StakeRedeemer::DelegateTo(Credential::PubKey(vec![0u8; 28])),
+                4,
+            ),
             (StakeRedeemer::ClearDelegate, 5),
         ];
         for (r, expected_idx) in cases {

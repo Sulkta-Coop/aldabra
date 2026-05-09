@@ -45,7 +45,9 @@
 use ed25519_bip32::XPrv;
 use pallas_addresses::Address as PallasAddress;
 use pallas_crypto::key::ed25519::SecretKeyExtended;
-use pallas_txbuilder::{BuildConway, BuiltTransaction, Input, Output, ScriptKind, StagingTransaction};
+use pallas_txbuilder::{
+    BuildConway, BuiltTransaction, Input, Output, ScriptKind, StagingTransaction,
+};
 
 /// Reference-script attached to a tx output. Used to deploy Plutus
 /// validators / minting policies as reusable on-chain references so
@@ -488,15 +490,12 @@ pub struct UnsignedPayment {
     pub summary: PaymentSummary,
 }
 
-fn build_unsigned_bytes(
-    staging: StagingTransaction,
-) -> Result<Vec<u8>, WalletError> {
+fn build_unsigned_bytes(staging: StagingTransaction) -> Result<Vec<u8>, WalletError> {
     let built = staging
         .build_conway_raw()
         .map_err(|e| WalletError::Derivation(format!("conway build: {e}")))?;
     Ok(built.tx_bytes.0)
 }
-
 
 /// Internal helper — runs the two-pass fee refinement and returns
 /// the final `BuiltTransaction` plus a `PaymentSummary` describing
@@ -1247,7 +1246,11 @@ mod tests {
         )
         .expect("multi-asset payment builds + signs");
         // Multi-asset tx is meaningfully larger than ADA-only.
-        assert!(cbor.len() > 200, "cbor unexpectedly short: {} bytes", cbor.len());
+        assert!(
+            cbor.len() > 200,
+            "cbor unexpectedly short: {} bytes",
+            cbor.len()
+        );
     }
 
     #[test]

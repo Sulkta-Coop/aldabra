@@ -153,16 +153,18 @@ impl Config {
             .filter(|s| !s.trim().is_empty());
 
         let account = match std::env::var("ALDABRA_ACCOUNT") {
-            Ok(s) => s
-                .parse::<u32>()
-                .map_err(|_| ConfigError::EnvParse { var: "ALDABRA_ACCOUNT", value: s })?,
+            Ok(s) => s.parse::<u32>().map_err(|_| ConfigError::EnvParse {
+                var: "ALDABRA_ACCOUNT",
+                value: s,
+            })?,
             Err(_) => file_cfg.account.unwrap_or(0),
         };
 
         let index = match std::env::var("ALDABRA_INDEX") {
-            Ok(s) => s
-                .parse::<u32>()
-                .map_err(|_| ConfigError::EnvParse { var: "ALDABRA_INDEX", value: s })?,
+            Ok(s) => s.parse::<u32>().map_err(|_| ConfigError::EnvParse {
+                var: "ALDABRA_INDEX",
+                value: s,
+            })?,
             Err(_) => file_cfg.index.unwrap_or(0),
         };
 
@@ -216,9 +218,18 @@ mod tests {
 
     #[test]
     fn parse_network_accepts_canonical_names() {
-        assert!(matches!(parse_network("mainnet").unwrap(), Network::Mainnet));
-        assert!(matches!(parse_network("Preview").unwrap(), Network::Preview));
-        assert!(matches!(parse_network("PREPROD").unwrap(), Network::Preprod));
+        assert!(matches!(
+            parse_network("mainnet").unwrap(),
+            Network::Mainnet
+        ));
+        assert!(matches!(
+            parse_network("Preview").unwrap(),
+            Network::Preview
+        ));
+        assert!(matches!(
+            parse_network("PREPROD").unwrap(),
+            Network::Preprod
+        ));
     }
 
     #[test]
@@ -244,8 +255,7 @@ mod tests {
         assert_eq!(default_max_send_for(Network::Preprod), 100_000_000);
         assert_eq!(default_max_send_for(Network::Preview), 100_000_000);
         assert!(
-            default_max_send_for(Network::Mainnet)
-                < default_max_send_for(Network::Preprod),
+            default_max_send_for(Network::Mainnet) < default_max_send_for(Network::Preprod),
             "mainnet default must be strictly tighter than preprod"
         );
     }

@@ -17,9 +17,9 @@
 //! | def.  | `stake_create`        | Lock TRP at stakes script (deferred — both |
 //! |       |                       | live wallets already have stakes) |
 
-pub mod proposal_create;
-pub mod proposal_vote;
-pub mod proposal_cosign;
 pub mod proposal_advance;
+pub mod proposal_cosign;
+pub mod proposal_create;
 pub mod proposal_retract_votes;
+pub mod proposal_vote;
 pub mod stake_destroy;

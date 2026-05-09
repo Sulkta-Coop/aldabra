@@ -89,8 +89,8 @@ pub fn parse_drep_target(s: &str) -> Result<DRepTarget, WalletError> {
     if s == "no_confidence" {
         return Ok(DRepTarget::NoConfidence);
     }
-    let (hrp, data, _) = bech32::decode(s)
-        .map_err(|e| WalletError::Address(format!("bad drep bech32: {e}")))?;
+    let (hrp, data, _) =
+        bech32::decode(s).map_err(|e| WalletError::Address(format!("bad drep bech32: {e}")))?;
     if hrp != "drep" && hrp != "drep_script" {
         return Err(WalletError::Address(format!(
             "expected drep / drep_script hrp, got '{hrp}'"
@@ -139,8 +139,7 @@ pub fn parse_drep_target(s: &str) -> Result<DRepTarget, WalletError> {
 }
 
 fn parse_address(bech32: &str) -> Result<pallas_addresses::Address, WalletError> {
-    pallas_addresses::Address::from_bech32(bech32)
-        .map_err(|e| WalletError::Address(e.to_string()))
+    pallas_addresses::Address::from_bech32(bech32).map_err(|e| WalletError::Address(e.to_string()))
 }
 
 fn parse_tx_hash(hex_str: &str) -> Result<Hash<32>, WalletError> {
@@ -425,18 +424,19 @@ fn sign_voting_tx(
     }
     let total_in: u64 = selected.iter().map(|u| u.lovelace).sum();
 
-    let build_with_fee = |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
-        let mut staging = StagingTransaction::new();
-        for u in &selected {
-            let h = parse_tx_hash(&u.tx_hash_hex)?;
-            staging = staging.input(Input::new(h, u.output_index as u64));
-        }
-        let change_out = Output::new(change_addr.clone(), change_lovelace);
-        staging = staging.output(change_out);
-        staging = staging.voting_procedures(voting_procedures_cbor.clone());
-        staging = staging.fee(fee).network_id(network_id);
-        Ok(staging)
-    };
+    let build_with_fee =
+        |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
+            let mut staging = StagingTransaction::new();
+            for u in &selected {
+                let h = parse_tx_hash(&u.tx_hash_hex)?;
+                staging = staging.input(Input::new(h, u.output_index as u64));
+            }
+            let change_out = Output::new(change_addr.clone(), change_lovelace);
+            staging = staging.output(change_out);
+            staging = staging.voting_procedures(voting_procedures_cbor.clone());
+            staging = staging.fee(fee).network_id(network_id);
+            Ok(staging)
+        };
 
     let change_pass1 = total_in
         .checked_sub(fee_pass1)
@@ -450,11 +450,11 @@ fn sign_voting_tx(
     let est_signed = (unsigned.len() as u64) + TWO_WITNESS_OVERHEAD_BYTES;
     let real_fee = params.min_fee_for_size(est_signed);
 
-    let final_change = total_in
-        .checked_sub(real_fee)
-        .ok_or_else(|| WalletError::Derivation(format!(
+    let final_change = total_in.checked_sub(real_fee).ok_or_else(|| {
+        WalletError::Derivation(format!(
             "insufficient funds for fee: total_in={total_in} fee={real_fee}"
-        )))?;
+        ))
+    })?;
     if final_change < params.min_utxo_lovelace {
         return Err(WalletError::Derivation(format!(
             "change ({final_change}) below min utxo ({})",
@@ -555,48 +555,49 @@ fn sign_cert_tx(
         }
     }
 
-    let build_with_fee = |fee: u64,
-                          change_lovelace: u64|
-     -> Result<StagingTransaction, WalletError> {
-        let mut staging = StagingTransaction::new();
-        for u in &selected {
-            let h = parse_tx_hash(&u.tx_hash_hex)?;
-            staging = staging.input(Input::new(h, u.output_index as u64));
-        }
-        let mut change_out = Output::new(change_addr.clone(), change_lovelace);
-        for (k, q) in &input_assets {
-            if *q == 0 {
-                continue;
+    let build_with_fee =
+        |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
+            let mut staging = StagingTransaction::new();
+            for u in &selected {
+                let h = parse_tx_hash(&u.tx_hash_hex)?;
+                staging = staging.input(Input::new(h, u.output_index as u64));
             }
-            if k.len() < 56 {
-                return Err(WalletError::Derivation("asset key shorter than 56 chars".into()));
+            let mut change_out = Output::new(change_addr.clone(), change_lovelace);
+            for (k, q) in &input_assets {
+                if *q == 0 {
+                    continue;
+                }
+                if k.len() < 56 {
+                    return Err(WalletError::Derivation(
+                        "asset key shorter than 56 chars".into(),
+                    ));
+                }
+                let pol_hex = &k[..56];
+                let name_hex = &k[56..];
+                let mut policy_bytes = [0u8; 28];
+                for i in 0..28 {
+                    policy_bytes[i] = u8::from_str_radix(&pol_hex[i * 2..i * 2 + 2], 16)
+                        .map_err(|_| WalletError::Derivation("invalid policy hex".into()))?;
+                }
+                let policy = Hash::<28>::new(policy_bytes);
+                let mut name_bytes = Vec::with_capacity(name_hex.len() / 2);
+                for i in (0..name_hex.len()).step_by(2) {
+                    name_bytes.push(
+                        u8::from_str_radix(&name_hex[i..i + 2], 16)
+                            .map_err(|_| WalletError::Derivation("invalid name hex".into()))?,
+                    );
+                }
+                change_out = change_out
+                    .add_asset(policy, name_bytes, *q)
+                    .map_err(|e| WalletError::Derivation(format!("change add_asset: {e}")))?;
             }
-            let pol_hex = &k[..56];
-            let name_hex = &k[56..];
-            let mut policy_bytes = [0u8; 28];
-            for i in 0..28 {
-                policy_bytes[i] = u8::from_str_radix(&pol_hex[i * 2..i * 2 + 2], 16)
-                    .map_err(|_| WalletError::Derivation("invalid policy hex".into()))?;
+            staging = staging.output(change_out);
+            for cb in &cert_bytes_list {
+                staging = staging.add_certificate(cb.clone());
             }
-            let policy = Hash::<28>::new(policy_bytes);
-            let mut name_bytes = Vec::with_capacity(name_hex.len() / 2);
-            for i in (0..name_hex.len()).step_by(2) {
-                name_bytes.push(
-                    u8::from_str_radix(&name_hex[i..i + 2], 16)
-                        .map_err(|_| WalletError::Derivation("invalid name hex".into()))?,
-                );
-            }
-            change_out = change_out
-                .add_asset(policy, name_bytes, *q)
-                .map_err(|e| WalletError::Derivation(format!("change add_asset: {e}")))?;
-        }
-        staging = staging.output(change_out);
-        for cb in &cert_bytes_list {
-            staging = staging.add_certificate(cb.clone());
-        }
-        staging = staging.fee(fee).network_id(network_id);
-        Ok(staging)
-    };
+            staging = staging.fee(fee).network_id(network_id);
+            Ok(staging)
+        };
 
     let change_pass1 = total_in
         .checked_sub(deposit + fee_pass1)
@@ -611,11 +612,11 @@ fn sign_cert_tx(
     let real_fee = params.min_fee_for_size(est_signed);
 
     let token_change = !input_assets.is_empty();
-    let final_change = total_in
-        .checked_sub(deposit + real_fee)
-        .ok_or_else(|| WalletError::Derivation(format!(
+    let final_change = total_in.checked_sub(deposit + real_fee).ok_or_else(|| {
+        WalletError::Derivation(format!(
             "insufficient funds for fee: total_in={total_in} deposit={deposit} fee={real_fee}"
-        )))?;
+        ))
+    })?;
     if final_change < params.min_utxo_lovelace && token_change {
         return Err(WalletError::Derivation(format!(
             "insufficient ADA for token-bearing change: change={final_change}, min={}",
@@ -680,20 +681,21 @@ fn sign_cert_tx_with_refund(
     }
     let total_in: u64 = selected.iter().map(|u| u.lovelace).sum();
 
-    let build_with_fee = |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
-        let mut staging = StagingTransaction::new();
-        for u in &selected {
-            let h = parse_tx_hash(&u.tx_hash_hex)?;
-            staging = staging.input(Input::new(h, u.output_index as u64));
-        }
-        let change_out = Output::new(change_addr.clone(), change_lovelace);
-        staging = staging.output(change_out);
-        for cb in &cert_bytes_list {
-            staging = staging.add_certificate(cb.clone());
-        }
-        staging = staging.fee(fee).network_id(network_id);
-        Ok(staging)
-    };
+    let build_with_fee =
+        |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
+            let mut staging = StagingTransaction::new();
+            for u in &selected {
+                let h = parse_tx_hash(&u.tx_hash_hex)?;
+                staging = staging.input(Input::new(h, u.output_index as u64));
+            }
+            let change_out = Output::new(change_addr.clone(), change_lovelace);
+            staging = staging.output(change_out);
+            for cb in &cert_bytes_list {
+                staging = staging.add_certificate(cb.clone());
+            }
+            staging = staging.fee(fee).network_id(network_id);
+            Ok(staging)
+        };
 
     // Change includes the refund: change = total_in + refund - fee.
     let change_pass1 = total_in
@@ -712,9 +714,11 @@ fn sign_cert_tx_with_refund(
     let final_change = total_in
         .checked_add(refund)
         .and_then(|x| x.checked_sub(real_fee))
-        .ok_or_else(|| WalletError::Derivation(format!(
-            "insufficient funds for fee: total_in={total_in} refund={refund} fee={real_fee}"
-        )))?;
+        .ok_or_else(|| {
+            WalletError::Derivation(format!(
+                "insufficient funds for fee: total_in={total_in} refund={refund} fee={real_fee}"
+            ))
+        })?;
     if final_change < params.min_utxo_lovelace {
         return Err(WalletError::Derivation(format!(
             "change ({final_change}) below min utxo ({})",
@@ -756,7 +760,10 @@ mod tests {
     fn drep_target_into_pallas_round_trip() {
         let h = Hash::<28>::new([0u8; 28]);
         assert!(matches!(DRepTarget::Key(h).into_pallas(), DRep::Key(_)));
-        assert!(matches!(DRepTarget::Script(h).into_pallas(), DRep::Script(_)));
+        assert!(matches!(
+            DRepTarget::Script(h).into_pallas(),
+            DRep::Script(_)
+        ));
         assert!(matches!(DRepTarget::Abstain.into_pallas(), DRep::Abstain));
         assert!(matches!(
             DRepTarget::NoConfidence.into_pallas(),

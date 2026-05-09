@@ -48,6 +48,4 @@ pub use proposal::{
     ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalThresholds, ProposalTimingConfig,
     ProposalVotes,
 };
-pub use stake::{
-    Credential, ProposalAction, ProposalLock, StakeDatum, StakeRedeemer,
-};
+pub use stake::{Credential, ProposalAction, ProposalLock, StakeDatum, StakeRedeemer};

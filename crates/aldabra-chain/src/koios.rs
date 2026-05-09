@@ -269,7 +269,9 @@ impl ChainBackend for KoiosClient {
     }
 
     async fn get_balance(&self, address: &str) -> Result<Balance, ChainError> {
-        let body = AddressesBody { addresses: vec![address] };
+        let body = AddressesBody {
+            addresses: vec![address],
+        };
         let raw: Vec<KoiosAddressInfo> = self.post_json("address_info", &body).await?;
 
         // Empty array = address has no on-chain history yet — treat
@@ -338,11 +340,15 @@ impl ChainBackend for KoiosClient {
     }
 
     async fn tx_status(&self, tx_hash: &str) -> Result<TxStatus, ChainError> {
-        let body = TxHashesBody { tx_hashes: vec![tx_hash] };
+        let body = TxHashesBody {
+            tx_hashes: vec![tx_hash],
+        };
         let raw: Vec<KoiosTxStatusResp> = self.post_json("tx_status", &body).await?;
         match raw.into_iter().next() {
             Some(info) => match info.num_confirmations {
-                Some(n) if n > 0 => Ok(TxStatus::Confirmed { num_confirmations: n }),
+                Some(n) if n > 0 => Ok(TxStatus::Confirmed {
+                    num_confirmations: n,
+                }),
                 Some(_) | None => Ok(TxStatus::Pending),
             },
             None => Ok(TxStatus::NotFound),
@@ -434,7 +440,11 @@ mod tests {
     #[test]
     fn deserializes_utxo_response() {
         let raw: Vec<KoiosUtxo> = serde_json::from_str(SAMPLE_UTXOS).unwrap();
-        let utxos: Vec<Utxo> = raw.into_iter().map(convert_utxo).collect::<Result<_, _>>().unwrap();
+        let utxos: Vec<Utxo> = raw
+            .into_iter()
+            .map(convert_utxo)
+            .collect::<Result<_, _>>()
+            .unwrap();
         assert_eq!(utxos.len(), 2);
         assert_eq!(utxos[0].lovelace, 1_500_000);
         assert!(utxos[0].assets.is_empty());
@@ -530,7 +540,9 @@ mod tests {
 
     #[test]
     fn tx_status_serializes_with_tag() {
-        let confirmed = TxStatus::Confirmed { num_confirmations: 17 };
+        let confirmed = TxStatus::Confirmed {
+            num_confirmations: 17,
+        };
         let json = serde_json::to_string(&confirmed).unwrap();
         assert!(json.contains("\"status\":\"confirmed\""));
         assert!(json.contains("\"num_confirmations\":17"));
@@ -582,6 +594,10 @@ mod tests {
         let result = client.get_balance(known_addr).await;
         // We don't assert a specific balance — just that the
         // request shape is valid and the response decodes.
-        assert!(result.is_ok(), "live balance call failed: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "live balance call failed: {:?}",
+            result.err()
+        );
     }
 }

@@ -100,8 +100,7 @@ impl KoiosDaoReader {
     /// <token>` default header for paid-tier Koios access. Bearer is
     /// supplied by the caller from `ALDABRA_KOIOS_BEARER` env var only.
     pub fn with_bearer(base_url: impl Into<String>, bearer: Option<&str>) -> Self {
-        let mut builder =
-            reqwest::Client::builder().timeout(std::time::Duration::from_secs(30));
+        let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30));
         if let Some(token) = bearer {
             let mut hdrs = reqwest::header::HeaderMap::new();
             let value = format!("Bearer {token}");
@@ -232,7 +231,9 @@ impl DaoReader for KoiosDaoReader {
         let mut out = Vec::new();
         for u in utxos {
             // Need an inline datum to be a real proposal UTxO. Skip orphans.
-            let Some(ref d) = u.inline_datum else { continue };
+            let Some(ref d) = u.inline_datum else {
+                continue;
+            };
             let pd = match decode_datum_cbor_hex(&d.bytes) {
                 Ok(pd) => pd,
                 Err(_) => continue,
@@ -327,8 +328,7 @@ struct KoiosInlineDatum {
 /// Uses the same path as `aldabra-core::cip68` round-trip tests:
 /// `pallas_codec::minicbor::decode(&bytes)`.
 fn decode_datum_cbor_hex(hex_str: &str) -> DaoResult<PlutusData> {
-    let bytes =
-        hex::decode(hex_str).map_err(|e| DaoError::Cbor(format!("hex decode: {e}")))?;
+    let bytes = hex::decode(hex_str).map_err(|e| DaoError::Cbor(format!("hex decode: {e}")))?;
     pallas_codec::minicbor::decode::<PlutusData>(&bytes)
         .map_err(|e| DaoError::Cbor(format!("plutus data decode: {e}")))
 }

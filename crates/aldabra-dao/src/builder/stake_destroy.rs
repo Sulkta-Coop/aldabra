@@ -71,9 +71,7 @@ pub struct UnsignedStakeDestroy {
     pub summary: String,
 }
 
-pub fn build_unsigned_stake_destroy(
-    args: StakeDestroyArgs,
-) -> DaoResult<UnsignedStakeDestroy> {
+pub fn build_unsigned_stake_destroy(args: StakeDestroyArgs) -> DaoResult<UnsignedStakeDestroy> {
     // ---- preflight ------------------------------------------------------
 
     if !matches!(&args.stake_in.datum.owner, Credential::PubKey(h) if *h == args.owner_pkh) {
@@ -126,7 +124,7 @@ pub fn build_unsigned_stake_destroy(
 
     let stake_spend_redeemer_cbor = minicbor::to_vec(&StakeRedeemer::Destroy.to_plutus_data()?)
         .map_err(|e| DaoError::Cbor(format!("stake redeemer encode: {e}")))?;
-    let mint_redeemer_cbor = minicbor::to_vec(&crate::agora::plutus_data::constr(0, vec![]))
+    let mint_redeemer_cbor = minicbor::to_vec(crate::agora::plutus_data::constr(0, vec![]))
         .map_err(|e| DaoError::Cbor(format!("mint redeemer encode: {e}")))?;
 
     // ---- balance --------------------------------------------------------
@@ -171,9 +169,12 @@ pub fn build_unsigned_stake_destroy(
         args.stake_st_policy_ref.output_index as u64,
     );
 
-    let stake_st_policy_hash = parse_script_hash(args.cfg.stake_st_policy.as_deref().ok_or_else(|| {
-        DaoError::Config("stake_st_policy not set on DaoConfig".into())
-    })?)?;
+    let stake_st_policy_hash = parse_script_hash(
+        args.cfg
+            .stake_st_policy
+            .as_deref()
+            .ok_or_else(|| DaoError::Config("stake_st_policy not set on DaoConfig".into()))?,
+    )?;
     let stake_st_asset_name = hex::decode(&args.stake_in.stake_st_asset_name_hex)
         .map_err(|e| DaoError::Config(format!("stake_st_asset_name_hex decode: {e}")))?;
     let gov_token_policy_hash = parse_script_hash(&args.cfg.gov_token_policy)?;
@@ -211,7 +212,10 @@ pub fn build_unsigned_stake_destroy(
     let mut staging = StagingTransaction::new();
     staging = staging.input(stake_input.clone());
     if let Some(f) = funding {
-        staging = staging.input(Input::new(parse_tx_hash(&f.tx_hash_hex)?, f.output_index as u64));
+        staging = staging.input(Input::new(
+            parse_tx_hash(&f.tx_hash_hex)?,
+            f.output_index as u64,
+        ));
     }
     staging = staging.collateral_input(collateral_input);
     staging = staging.reference_input(stake_validator_ref_input);
@@ -234,14 +238,12 @@ pub fn build_unsigned_stake_destroy(
         Some(DESTROY_MINT_EX_UNITS),
     );
 
-    let owner_pkh_arr: [u8; 28] = args
-        .owner_pkh
-        .as_slice()
-        .try_into()
-        .map_err(|_| DaoError::Datum(format!(
+    let owner_pkh_arr: [u8; 28] = args.owner_pkh.as_slice().try_into().map_err(|_| {
+        DaoError::Datum(format!(
             "owner_pkh must be 28 bytes, got {}",
             args.owner_pkh.len()
-        )))?;
+        ))
+    })?;
     staging = staging.disclosed_signer(Hash::<28>::from(owner_pkh_arr));
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);

@@ -243,10 +243,8 @@ pub fn summarize_tx(cbor_bytes: &[u8]) -> Result<TxSummary, WalletError> {
         .unwrap_or(0);
 
     let auxiliary_data_hash_set = body.auxiliary_data_hash.is_some();
-    let auxiliary_data_present = matches!(
-        tx.auxiliary_data,
-        pallas_codec::utils::Nullable::Some(_)
-    );
+    let auxiliary_data_present =
+        matches!(tx.auxiliary_data, pallas_codec::utils::Nullable::Some(_));
 
     Ok(TxSummary {
         tx_hash: hex(body_hash.as_ref()),

@@ -99,10 +99,7 @@ impl StakeKey {
     /// Reward / stake address (`stake1...` or `stake_test1...`)
     /// bech32-encoded. This is the address you point at a stake pool
     /// when delegating.
-    pub fn stake_address(
-        &self,
-        network: crate::Network,
-    ) -> Result<String, crate::WalletError> {
+    pub fn stake_address(&self, network: crate::Network) -> Result<String, crate::WalletError> {
         use pallas_addresses::{StakeAddress, StakePayload};
         let payload = StakePayload::Stake(self.public_key_hash());
         let addr = StakeAddress::new(network.to_pallas(), payload);

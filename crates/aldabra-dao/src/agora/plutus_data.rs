@@ -70,7 +70,9 @@ pub fn as_product(pd: &PlutusData) -> DaoResult<&Vec<PlutusData>> {
 /// none currently do.
 pub fn int(n: i128) -> DaoResult<PlutusData> {
     let i = i64::try_from(n).map_err(|_| {
-        DaoError::Datum(format!("integer {n} exceeds i64 — needs BigInt::Big{{U,N}}Int impl"))
+        DaoError::Datum(format!(
+            "integer {n} exceeds i64 — needs BigInt::Big{{U,N}}Int impl"
+        ))
     })?;
     Ok(PlutusData::BigInt(BigInt::Int(i.into())))
 }
@@ -98,13 +100,10 @@ pub fn as_constr(pd: &PlutusData) -> DaoResult<(u64, &Vec<PlutusData>)> {
                     c.tag
                 )));
             };
-            let (MaybeIndefArray::Def(ref fields) | MaybeIndefArray::Indef(ref fields)) =
-                c.fields;
+            let (MaybeIndefArray::Def(ref fields) | MaybeIndefArray::Indef(ref fields)) = c.fields;
             Ok((idx, fields))
         }
-        other => Err(DaoError::Datum(format!(
-            "expected Constr, got {other:?}"
-        ))),
+        other => Err(DaoError::Datum(format!("expected Constr, got {other:?}"))),
     }
 }
 
@@ -137,9 +136,7 @@ pub fn as_int(pd: &PlutusData) -> DaoResult<i128> {
             let n = i128::from_be_bytes(buf);
             Ok(-n - 1)
         }
-        other => Err(DaoError::Datum(format!(
-            "expected BigInt, got {other:?}"
-        ))),
+        other => Err(DaoError::Datum(format!("expected BigInt, got {other:?}"))),
     }
 }
 
@@ -161,12 +158,9 @@ pub fn as_bytes(pd: &PlutusData) -> DaoResult<Vec<u8>> {
 /// Decode a PlutusData::Array (works for both Def and Indef encodings).
 pub fn as_array(pd: &PlutusData) -> DaoResult<&Vec<PlutusData>> {
     match pd {
-        PlutusData::Array(MaybeIndefArray::Def(v)) | PlutusData::Array(MaybeIndefArray::Indef(v)) => {
-            Ok(v)
-        }
-        other => Err(DaoError::Datum(format!(
-            "expected Array, got {other:?}"
-        ))),
+        PlutusData::Array(MaybeIndefArray::Def(v))
+        | PlutusData::Array(MaybeIndefArray::Indef(v)) => Ok(v),
+        other => Err(DaoError::Datum(format!("expected Array, got {other:?}"))),
     }
 }
 
@@ -174,9 +168,7 @@ pub fn as_array(pd: &PlutusData) -> DaoResult<&Vec<PlutusData>> {
 pub fn as_map(pd: &PlutusData) -> DaoResult<Vec<(&PlutusData, &PlutusData)>> {
     match pd {
         PlutusData::Map(kvp) => Ok(kvp.iter().map(|(k, v)| (k, v)).collect()),
-        other => Err(DaoError::Datum(format!(
-            "expected Map, got {other:?}"
-        ))),
+        other => Err(DaoError::Datum(format!("expected Map, got {other:?}"))),
     }
 }
 

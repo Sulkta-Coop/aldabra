@@ -34,10 +34,7 @@ use crate::{PaymentKey, WalletError};
 
 /// Append a vkeywitness from the given payment key to an existing
 /// (unsigned or partially-signed) Conway tx. Returns the new CBOR.
-pub fn add_witness(
-    payment_key: &PaymentKey,
-    cbor_bytes: &[u8],
-) -> Result<Vec<u8>, WalletError> {
+pub fn add_witness(payment_key: &PaymentKey, cbor_bytes: &[u8]) -> Result<Vec<u8>, WalletError> {
     let mut tx = Tx::decode_fragment(cbor_bytes)
         .map_err(|e| WalletError::Derivation(format!("decode tx: {e}")))?;
 
@@ -79,8 +76,8 @@ pub fn add_witness(
     witnesses.push(new_witness);
     tx.transaction_witness_set.vkeywitness = NonEmptySet::from_vec(witnesses);
 
-    let encoded = minicbor::to_vec(&tx)
-        .map_err(|e| WalletError::Derivation(format!("encode tx: {e}")))?;
+    let encoded =
+        minicbor::to_vec(&tx).map_err(|e| WalletError::Derivation(format!("encode tx: {e}")))?;
     Ok(encoded)
 }
 

@@ -45,9 +45,7 @@ fn find_subseq(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || needle.len() > haystack.len() {
         return None;
     }
-    haystack
-        .windows(needle.len())
-        .position(|w| w == needle)
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 fn main() {
@@ -79,10 +77,9 @@ fn main() {
 
     // A throwaway preprod testnet enterprise script address (just for
     // shape — no funds, no real chain interaction).
-    let dest_addr = Address::from_bech32(
-        "addr_test1wptadvtl64h74jmhwuda595j40ss3rgh0p9jam0ejwgz6mcnzvusa",
-    )
-    .expect("decode addr");
+    let dest_addr =
+        Address::from_bech32("addr_test1wptadvtl64h74jmhwuda595j40ss3rgh0p9jam0ejwgz6mcnzvusa")
+            .expect("decode addr");
 
     let mut output = TxOutput::new(dest_addr, 5_000_000);
     output = output.set_inline_script(ScriptKind::PlutusV2, script_bytes.clone());
@@ -93,9 +90,7 @@ fn main() {
         .fee(2_000_000)
         .network_id(0);
 
-    let built = staging
-        .build_conway_raw()
-        .expect("build_conway_raw failed");
+    let built = staging.build_conway_raw().expect("build_conway_raw failed");
 
     let tx_bytes = built.tx_bytes.0;
     println!("built tx body: {} bytes", tx_bytes.len());
@@ -105,7 +100,10 @@ fn main() {
     // wrapping the inner array `[2, bytes]`. The actual script bytes
     // are then nested inside that. Search for them verbatim.
     if let Some(pos) = find_subseq(&tx_bytes, &script_bytes) {
-        println!("✅ FOUND input script bytes verbatim at tx-body offset {}", pos);
+        println!(
+            "✅ FOUND input script bytes verbatim at tx-body offset {}",
+            pos
+        );
         println!("   pallas-txbuilder serialized them clean.");
 
         // BUT: check the bytes-header that precedes them. In CBOR, a

@@ -149,7 +149,10 @@ mod tests {
         assert_eq!(gov.proposal_timings.locking_time, 48 * 3600 * 1000);
         assert_eq!(gov.proposal_timings.executing_time, 24 * 3600 * 1000);
         assert_eq!(gov.proposal_timings.min_stake_voting_time, 60 * 60 * 1000);
-        assert_eq!(gov.proposal_timings.voting_time_range_max_width, 30 * 60 * 1000);
+        assert_eq!(
+            gov.proposal_timings.voting_time_range_max_width,
+            30 * 60 * 1000
+        );
         assert_eq!(gov.create_proposal_time_range_max_width, 30 * 60 * 1000);
         assert_eq!(gov.maximum_created_proposals_per_stake, 20);
     }

@@ -71,19 +71,19 @@ use pallas_crypto::hash::Hash;
 use pallas_txbuilder::{BuildConway, Input, Output, ScriptKind, StagingTransaction};
 
 use crate::agora::proposal::{
-    ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalThresholds,
-    ProposalTimingConfig, ProposalVotes,
+    ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalThresholds, ProposalTimingConfig,
+    ProposalVotes,
 };
 use crate::agora::stake::Credential;
 use crate::config::{DaoConfig, DaoNetwork};
 use crate::error::{DaoError, DaoResult};
 
+use super::proposal_cosign::insert_unique_sorted;
 use super::proposal_create::{
     parse_address, parse_script_hash, parse_tx_hash, ReferenceUtxo, WalletUtxo,
     MIN_COLLATERAL_LOVELACE, PROPOSAL_CREATE_SPEND_EX_UNITS as ADVANCE_SPEND_EX_UNITS,
     SCRIPT_OUTPUT_MIN_LOVELACE, VALIDITY_RANGE_SLOTS,
 };
-use super::proposal_cosign::insert_unique_sorted;
 use super::proposal_vote::ProposalUtxoIn;
 
 const WALLET_CHANGE_MIN_LOVELACE: u64 = 1_000_000;
@@ -114,8 +114,9 @@ impl AdvanceTransition {
             AdvanceTransition::DraftToVotingReady | AdvanceTransition::DraftToFinished => {
                 ProposalStatus::Draft
             }
-            AdvanceTransition::VotingReadyToLocked
-            | AdvanceTransition::VotingReadyToFinished => ProposalStatus::VotingReady,
+            AdvanceTransition::VotingReadyToLocked | AdvanceTransition::VotingReadyToFinished => {
+                ProposalStatus::VotingReady
+            }
             AdvanceTransition::LockedToFinished => ProposalStatus::Locked,
         }
     }
@@ -225,10 +226,8 @@ pub fn build_unsigned_proposal_advance(
                 sorted_ref_owners = insert_unique_sorted(&sorted_ref_owners, &r.owner)?;
             }
             if sorted_ref_owners != args.proposal.datum.cosigners {
-                return Err(DaoError::State(format!(
-                    "sorted cosigner-stake owners do not match proposal.cosigners exactly — \
-                     ref order or membership wrong"
-                )));
+                return Err(DaoError::State("sorted cosigner-stake owners do not match proposal.cosigners exactly — \
+                     ref order or membership wrong".to_string()));
             }
             // (iii) sum of staked_amounts ≥ thresholds.to_voting.
             let total: i128 = args
@@ -306,13 +305,10 @@ pub fn build_unsigned_proposal_advance(
     let funding = ada_only
         .iter()
         .find(|u| {
-            !(u.tx_hash_hex == collateral.tx_hash_hex
-                && u.output_index == collateral.output_index)
+            !(u.tx_hash_hex == collateral.tx_hash_hex && u.output_index == collateral.output_index)
         })
         .cloned()
-        .ok_or_else(|| {
-            DaoError::State("need a SECOND ada-only wallet UTxO for funding".into())
-        })?;
+        .ok_or_else(|| DaoError::State("need a SECOND ada-only wallet UTxO for funding".into()))?;
 
     // ---- new proposal datum: only status mutated ------------------------
 
@@ -363,16 +359,22 @@ pub fn build_unsigned_proposal_advance(
 
     // ---- assemble StagingTransaction ------------------------------------
 
-    let proposal_addr = parse_address(args.cfg.proposal_addr.as_deref().ok_or_else(|| {
-        DaoError::Config("proposal_addr not set on DaoConfig".into())
-    })?)?;
+    let proposal_addr = parse_address(
+        args.cfg
+            .proposal_addr
+            .as_deref()
+            .ok_or_else(|| DaoError::Config("proposal_addr not set on DaoConfig".into()))?,
+    )?;
     let change_addr = parse_address(&args.change_address)?;
 
     let proposal_input = Input::new(
         parse_tx_hash(&args.proposal.tx_hash_hex)?,
         args.proposal.output_index as u64,
     );
-    let funding_input = Input::new(parse_tx_hash(&funding.tx_hash_hex)?, funding.output_index as u64);
+    let funding_input = Input::new(
+        parse_tx_hash(&funding.tx_hash_hex)?,
+        funding.output_index as u64,
+    );
     let collateral_input = Input::new(
         parse_tx_hash(&collateral.tx_hash_hex)?,
         collateral.output_index as u64,
@@ -382,9 +384,12 @@ pub fn build_unsigned_proposal_advance(
         args.proposal_validator_ref.output_index as u64,
     );
 
-    let proposal_st_policy_hash = parse_script_hash(args.cfg.proposal_st_policy.as_deref().ok_or_else(|| {
-        DaoError::Config("proposal_st_policy not set on DaoConfig".into())
-    })?)?;
+    let proposal_st_policy_hash = parse_script_hash(
+        args.cfg
+            .proposal_st_policy
+            .as_deref()
+            .ok_or_else(|| DaoError::Config("proposal_st_policy not set on DaoConfig".into()))?,
+    )?;
     let proposal_st_asset_name = hex::decode(&args.proposal.proposal_st_asset_name_hex)
         .map_err(|e| DaoError::Config(format!("proposal_st_asset_name_hex decode: {e}")))?;
 
@@ -454,14 +459,12 @@ pub fn build_unsigned_proposal_advance(
     staging = staging.valid_from_slot(valid_from);
     staging = staging.invalid_from_slot(invalid_from);
 
-    let advancer_pkh_arr: [u8; 28] = args
-        .advancer_pkh
-        .as_slice()
-        .try_into()
-        .map_err(|_| DaoError::Datum(format!(
+    let advancer_pkh_arr: [u8; 28] = args.advancer_pkh.as_slice().try_into().map_err(|_| {
+        DaoError::Datum(format!(
             "advancer_pkh must be 28 bytes, got {}",
             args.advancer_pkh.len()
-        )))?;
+        ))
+    })?;
     staging = staging.disclosed_signer(Hash::<28>::from(advancer_pkh_arr));
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);
@@ -504,8 +507,12 @@ mod tests {
     use crate::agora::plutus_data::constr;
     use crate::config::ScriptRefs;
 
-    fn pkh_a() -> Vec<u8> { vec![0x10; 28] }
-    fn pkh_b() -> Vec<u8> { vec![0x80; 28] }
+    fn pkh_a() -> Vec<u8> {
+        vec![0x10; 28]
+    }
+    fn pkh_b() -> Vec<u8> {
+        vec![0x80; 28]
+    }
     fn advancer_pkh() -> Vec<u8> {
         hex::decode("84d08bace7a5f23591d80e91dccd43fa3ea55a8d974f208842b6f2f3").unwrap()
     }
@@ -515,10 +522,7 @@ mod tests {
             proposal_id: 1,
             effects_raw: constr(0, vec![]),
             status: ProposalStatus::Draft,
-            cosigners: vec![
-                Credential::PubKey(pkh_a()),
-                Credential::PubKey(pkh_b()),
-            ],
+            cosigners: vec![Credential::PubKey(pkh_a()), Credential::PubKey(pkh_b())],
             thresholds: ProposalThresholds {
                 execute: 20,
                 create: 100,

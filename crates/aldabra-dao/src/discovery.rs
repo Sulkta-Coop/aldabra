@@ -70,8 +70,7 @@ impl KoiosDiscoveryClient {
     /// <token>` default header for paid-tier Koios access. Bearer comes
     /// from `ALDABRA_KOIOS_BEARER` env var only — never from disk.
     pub fn with_bearer(base_url: impl Into<String>, bearer: Option<&str>) -> Self {
-        let mut builder =
-            reqwest::Client::builder().timeout(std::time::Duration::from_secs(30));
+        let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30));
         if let Some(token) = bearer {
             let mut hdrs = reqwest::header::HeaderMap::new();
             let value = format!("Bearer {token}");
@@ -204,25 +203,28 @@ pub async fn discover_scripts(
     // Match on that explicitly.
     match client.address_info(&cfg.stakes_addr).await {
         Ok(infos) => {
-            let utxos = infos.into_iter().next().map(|i| i.utxo_set).unwrap_or_default();
+            let utxos = infos
+                .into_iter()
+                .next()
+                .map(|i| i.utxo_set)
+                .unwrap_or_default();
             let mut found_stake_st = None;
             for u in &utxos {
                 let assets = match &u.asset_list {
                     Some(a) => a,
                     None => continue,
                 };
-                let has_gov = assets
-                    .iter()
-                    .any(|a| a.policy_id == cfg.gov_token_policy);
+                let has_gov = assets.iter().any(|a| a.policy_id == cfg.gov_token_policy);
                 if !has_gov {
                     continue;
                 }
                 // Match on asset_name == stakes_validator_hash (StakeST tokens
                 // for THIS DAO's stakes will carry the stake validator hash
                 // as their asset name; junk tokens won't).
-                if let Some(stake_st) = assets.iter().find(|a| {
-                    a.policy_id != cfg.gov_token_policy && a.asset_name == stakes_hash
-                }) {
+                if let Some(stake_st) = assets
+                    .iter()
+                    .find(|a| a.policy_id != cfg.gov_token_policy && a.asset_name == stakes_hash)
+                {
                     found_stake_st = Some(stake_st.policy_id.clone());
                     break;
                 }
@@ -238,9 +240,9 @@ pub async fn discover_scripts(
                 );
             }
         }
-        Err(e) => report
-            .gaps
-            .push(format!("stake_st_policy: address_info failed for stakes_addr: {e}")),
+        Err(e) => report.gaps.push(format!(
+            "stake_st_policy: address_info failed for stakes_addr: {e}"
+        )),
     }
 
     // 3. Reference-script UTxOs at the deployers.
@@ -257,13 +259,17 @@ pub async fn discover_scripts(
         let infos = match client.address_info(deployer).await {
             Ok(v) => v,
             Err(e) => {
-                report.gaps.push(format!(
-                    "deployer {deployer} probe failed: {e}"
-                ));
+                report
+                    .gaps
+                    .push(format!("deployer {deployer} probe failed: {e}"));
                 continue;
             }
         };
-        let utxos = infos.into_iter().next().map(|i| i.utxo_set).unwrap_or_default();
+        let utxos = infos
+            .into_iter()
+            .next()
+            .map(|i| i.utxo_set)
+            .unwrap_or_default();
 
         for u in &utxos {
             let rs = match &u.reference_script {
@@ -300,8 +306,7 @@ pub async fn discover_scripts(
     }
     if report.stake_st_policy.is_some() && report.stake_st_policy_ref.is_none() {
         report.gaps.push(
-            "stake_st_policy_ref: policy id discovered but no ref-utxo found at deployers"
-                .into(),
+            "stake_st_policy_ref: policy id discovered but no ref-utxo found at deployers".into(),
         );
     }
 
@@ -312,9 +317,9 @@ pub async fn discover_scripts(
             .push("proposal_addr: not auto-discovered in v1; provide via dao_register".into());
     }
     if cfg.proposal_st_policy.is_none() {
-        report.gaps.push(
-            "proposal_st_policy: not auto-discovered in v1; provide via dao_register".into(),
-        );
+        report
+            .gaps
+            .push("proposal_st_policy: not auto-discovered in v1; provide via dao_register".into());
     }
 
     Ok(report)
@@ -353,22 +358,30 @@ mod tests {
     fn extracts_script_hash_from_governor_addr() {
         let h = script_hash_from_addr("addr1w8v73wfrru7smn738k6c5xafqvl2tgsvct7dtztc4jwlf4c35jnmy")
             .unwrap();
-        assert_eq!(h, "d9e8b9231f3d0dcfd13db58a1ba9033ea5a20cc2fcd58978ac9df4d7");
+        assert_eq!(
+            h,
+            "d9e8b9231f3d0dcfd13db58a1ba9033ea5a20cc2fcd58978ac9df4d7"
+        );
     }
 
     #[test]
     fn extracts_script_hash_from_real_stakes_addr() {
-        let h =
-            script_hash_from_addr("addr1w8msu7psehjlcu5glzjgjtq53m4mk75c9d2p8hfjwyknmfqskkah8")
-                .unwrap();
-        assert_eq!(h, "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4");
+        let h = script_hash_from_addr("addr1w8msu7psehjlcu5glzjgjtq53m4mk75c9d2p8hfjwyknmfqskkah8")
+            .unwrap();
+        assert_eq!(
+            h,
+            "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4"
+        );
     }
 
     #[test]
     fn extracts_script_hash_from_treasury_addr() {
         let h = script_hash_from_addr("addr1wx2xrpft9f97ggz4u5yrkev4u340fzfsrqama95kp8l2v6qll696y")
             .unwrap();
-        assert_eq!(h, "9461852b2a4be42055e5083b6595e46af48930183bbe969609fea668");
+        assert_eq!(
+            h,
+            "9461852b2a4be42055e5083b6595e46af48930183bbe969609fea668"
+        );
     }
 
     /// Stub client returning canned address_info for testing the discovery
@@ -380,11 +393,7 @@ mod tests {
     #[async_trait::async_trait]
     impl DiscoveryClient for StubClient {
         async fn address_info(&self, address: &str) -> DaoResult<Vec<AddressInfo>> {
-            Ok(self
-                .responses
-                .get(address)
-                .cloned()
-                .unwrap_or_default())
+            Ok(self.responses.get(address).cloned().unwrap_or_default())
         }
     }
 
@@ -430,9 +439,11 @@ mod tests {
                             quantity: "50".into(),
                         },
                         UtxoAsset {
-                            policy_id: "732ff23ade752d46c903c16866b0cb3e2e977216db594bb47c434696".into(),
+                            policy_id: "732ff23ade752d46c903c16866b0cb3e2e977216db594bb47c434696"
+                                .into(),
                             // asset_name MUST match the stakes_addr's script hash for H-6 to pass:
-                            asset_name: "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4".into(),
+                            asset_name: "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4"
+                                .into(),
                             quantity: "1".into(),
                         },
                     ]),
@@ -466,10 +477,13 @@ mod tests {
         let stake_hash = "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4";
 
         let mut responses = std::collections::HashMap::new();
-        responses.insert(cfg.stakes_addr.clone(), vec![AddressInfo {
-            address: cfg.stakes_addr.clone(),
-            utxo_set: vec![],
-        }]);
+        responses.insert(
+            cfg.stakes_addr.clone(),
+            vec![AddressInfo {
+                address: cfg.stakes_addr.clone(),
+                utxo_set: vec![],
+            }],
+        );
         responses.insert(
             MAINNET_AGORA_SHARED_DEPLOYER.into(),
             vec![AddressInfo {
@@ -580,14 +594,18 @@ mod tests {
                         },
                         // Junk NFT — wrong asset_name. Must NOT be picked.
                         UtxoAsset {
-                            policy_id: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffff".into(),
-                            asset_name: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef".into(),
+                            policy_id: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+                                .into(),
+                            asset_name: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+                                .into(),
                             quantity: "1".into(),
                         },
                         // Real StakeST — asset_name matches stake validator hash.
                         UtxoAsset {
-                            policy_id: "732ff23ade752d46c903c16866b0cb3e2e977216db594bb47c434696".into(),
-                            asset_name: "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4".into(),
+                            policy_id: "732ff23ade752d46c903c16866b0cb3e2e977216db594bb47c434696"
+                                .into(),
+                            asset_name: "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4"
+                                .into(),
                             quantity: "1".into(),
                         },
                     ]),

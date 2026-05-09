@@ -47,18 +47,23 @@ pub mod plutus_mint;
 pub mod sign;
 pub mod stake;
 pub mod tx;
-pub use cip68::{
-    build_cip68_datum_cbor, ft_asset_name, ref_nft_asset_name, user_nft_asset_name,
-};
+pub use cip68::{build_cip68_datum_cbor, ft_asset_name, ref_nft_asset_name, user_nft_asset_name};
 pub use derive::{derive_payment_key, derive_stake_key, PaymentKey, StakeKey};
-pub use inspect::{summarize_tx, AssetEntry, CertificateSummary, MintEntry, OutputSummary, TxSummary};
+pub use inspect::{
+    summarize_tx, AssetEntry, CertificateSummary, MintEntry, OutputSummary, TxSummary,
+};
 // Stake address derivation lives directly on StakeKey — exported above.
+pub use governance::{
+    build_signed_drep_deregistration, build_signed_drep_registration, build_signed_drep_vote_cast,
+    build_signed_vote_delegation, parse_drep_target, DRepTarget, VoteChoice,
+    DREP_REGISTRATION_DEPOSIT_LOVELACE,
+};
 pub use metadata::{build_cip25_aux_data, CIP25_LABEL};
 pub use mint::{
     build_signed_cip68_nft_mint, build_signed_mint, build_signed_mint_with_metadata,
     build_unsigned_mint, PolicySpec,
 };
-pub use sign::add_witness;
+pub use pallas_txbuilder::ScriptKind;
 pub use plutus::{
     build_signed_plutus_spend, looks_like_script_address, PlutusExUnits, PlutusInput,
     PlutusVersion, DEFAULT_EX_UNITS, MIN_COLLATERAL_LOVELACE,
@@ -67,19 +72,14 @@ pub use plutus_mint::{
     build_signed_plutus_mint, build_unsigned_plutus_mint, ExtraDestAsset, PlutusMintArgs,
     PlutusMintAsset,
 };
+pub use sign::add_witness;
 pub use stake::{build_signed_stake_delegation, parse_pool_id, STAKE_KEY_DEPOSIT_LOVELACE};
-pub use governance::{
-    build_signed_drep_deregistration, build_signed_drep_registration,
-    build_signed_drep_vote_cast, build_signed_vote_delegation, parse_drep_target,
-    DRepTarget, VoteChoice, DREP_REGISTRATION_DEPOSIT_LOVELACE,
-};
 pub use tx::{
     build_signed_payment, build_signed_payment_extras, build_signed_payment_with_assets,
     build_unsigned_payment, build_unsigned_payment_extras, build_unsigned_payment_with_assets,
     hex_decode, AssetSpec, InputUtxo, PaymentSummary, ProtocolParams, ReferenceScriptSpec,
     UnsignedPayment,
 };
-pub use pallas_txbuilder::ScriptKind;
 
 #[derive(Debug, Error)]
 pub enum WalletError {
@@ -171,10 +171,7 @@ impl Mnemonic {
     /// 2. Bit-clamp the first 32 bytes so the result is a valid extended
     ///    Ed25519 scalar with the 3rd-highest bit cleared
     ///    (`normalize_bytes_force3rd`).
-    pub fn into_root_key_with_passphrase(
-        self,
-        passphrase: &str,
-    ) -> Result<RootKey, WalletError> {
+    pub fn into_root_key_with_passphrase(self, passphrase: &str) -> Result<RootKey, WalletError> {
         let mut xprv_bytes = [0u8; XPRV_SIZE];
         let mut hmac = Hmac::new(Sha512::new(), passphrase.as_bytes());
         pbkdf2(&mut hmac, &self.entropy, 4096, &mut xprv_bytes);
@@ -420,8 +417,8 @@ mod tests {
         assert!(addr.starts_with("addr1"), "got: {addr}");
         // Round-trip — pallas should parse what we just emitted and
         // give back a Shelley mainnet address.
-        let parsed = pallas_addresses::Address::from_bech32(&addr)
-            .expect("our own bech32 output parses");
+        let parsed =
+            pallas_addresses::Address::from_bech32(&addr).expect("our own bech32 output parses");
         match parsed {
             pallas_addresses::Address::Shelley(s) => {
                 assert_eq!(s.network(), pallas_addresses::Network::Mainnet);

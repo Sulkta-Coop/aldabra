@@ -32,7 +32,9 @@ use pallas_codec::minicbor;
 use pallas_crypto::hash::Hash;
 use pallas_primitives::alonzo::NativeScript;
 use pallas_traverse::ComputeHash;
-use pallas_txbuilder::{BuildConway, BuiltTransaction, Input, Output, ScriptKind, StagingTransaction};
+use pallas_txbuilder::{
+    BuildConway, BuiltTransaction, Input, Output, ScriptKind, StagingTransaction,
+};
 use pallas_wallet::PrivateKey;
 use serde::{Deserialize, Serialize};
 
@@ -161,8 +163,7 @@ fn hash_to_hex(h: &Hash<28>) -> String {
 }
 
 fn parse_address(bech32: &str) -> Result<pallas_addresses::Address, WalletError> {
-    pallas_addresses::Address::from_bech32(bech32)
-        .map_err(|e| WalletError::Address(e.to_string()))
+    pallas_addresses::Address::from_bech32(bech32).map_err(|e| WalletError::Address(e.to_string()))
 }
 
 fn parse_tx_hash(hex_str: &str) -> Result<Hash<32>, WalletError> {
@@ -353,11 +354,9 @@ fn prepare_mint(
             (real_fee, c)
         }
         Some(c) => (real_fee + c, 0),
-        None => {
-            return Err(WalletError::Derivation(format!(
-                "insufficient funds for fee: total_in={total_in} dest={dest_lovelace} fee={real_fee}"
-            )))
-        }
+        None => return Err(WalletError::Derivation(format!(
+            "insufficient funds for fee: total_in={total_in} dest={dest_lovelace} fee={real_fee}"
+        ))),
     };
 
     let staging2 = build_mint_staging(
@@ -729,63 +728,62 @@ pub fn build_signed_cip68_nft_mint(
         }
     }
 
-    let build_with_fee = |fee: u64,
-                         change_lovelace: u64|
-     -> Result<StagingTransaction, WalletError> {
-        let mut staging = StagingTransaction::new();
-        for u in &selected {
-            let h = parse_tx_hash(&u.tx_hash_hex)?;
-            staging = staging.input(Input::new(h, u.output_index as u64));
-        }
-
-        // Output 1: ref NFT @ ref_address, with inline datum.
-        let ref_out = Output::new(ref_addr.clone(), ref_lovelace)
-            .add_asset(policy_id, ref_name.clone(), 1)
-            .map_err(|e| WalletError::Derivation(format!("ref add_asset: {e}")))?
-            .set_inline_datum(datum_cbor.clone());
-        staging = staging.output(ref_out);
-
-        // Output 2: user NFT @ user_address.
-        let user_out = Output::new(user_addr.clone(), user_lovelace)
-            .add_asset(policy_id, user_name.clone(), 1)
-            .map_err(|e| WalletError::Derivation(format!("user add_asset: {e}")))?;
-        staging = staging.output(user_out);
-
-        // Output 3 (optional): change @ wallet, with leftover input assets.
-        let nonzero_change_assets: std::collections::BTreeMap<String, u64> = input_assets
-            .iter()
-            .filter(|(_, q)| **q > 0)
-            .map(|(k, v)| (k.clone(), *v))
-            .collect();
-        if change_lovelace > 0 || !nonzero_change_assets.is_empty() {
-            let mut change_out = Output::new(change_addr.clone(), change_lovelace);
-            for (k, q) in &nonzero_change_assets {
-                if k.len() < 56 {
-                    return Err(WalletError::Derivation(
-                        "change asset key shorter than 56 chars".into(),
-                    ));
-                }
-                let p = parse_pkh(&k[..56])?;
-                let n = parse_asset_name(&k[56..])?;
-                change_out = change_out
-                    .add_asset(p, n, *q)
-                    .map_err(|e| WalletError::Derivation(format!("change add_asset: {e}")))?;
+    let build_with_fee =
+        |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
+            let mut staging = StagingTransaction::new();
+            for u in &selected {
+                let h = parse_tx_hash(&u.tx_hash_hex)?;
+                staging = staging.input(Input::new(h, u.output_index as u64));
             }
-            staging = staging.output(change_out);
-        }
 
-        staging = staging
-            .mint_asset(policy_id, ref_name.clone(), 1)
-            .map_err(|e| WalletError::Derivation(format!("mint ref: {e}")))?
-            .mint_asset(policy_id, user_name.clone(), 1)
-            .map_err(|e| WalletError::Derivation(format!("mint user: {e}")))?
-            .script(ScriptKind::Native, script_cbor.clone())
-            .disclosed_signer(payment_pkh)
-            .fee(fee)
-            .network_id(network_id);
+            // Output 1: ref NFT @ ref_address, with inline datum.
+            let ref_out = Output::new(ref_addr.clone(), ref_lovelace)
+                .add_asset(policy_id, ref_name.clone(), 1)
+                .map_err(|e| WalletError::Derivation(format!("ref add_asset: {e}")))?
+                .set_inline_datum(datum_cbor.clone());
+            staging = staging.output(ref_out);
 
-        Ok(staging)
-    };
+            // Output 2: user NFT @ user_address.
+            let user_out = Output::new(user_addr.clone(), user_lovelace)
+                .add_asset(policy_id, user_name.clone(), 1)
+                .map_err(|e| WalletError::Derivation(format!("user add_asset: {e}")))?;
+            staging = staging.output(user_out);
+
+            // Output 3 (optional): change @ wallet, with leftover input assets.
+            let nonzero_change_assets: std::collections::BTreeMap<String, u64> = input_assets
+                .iter()
+                .filter(|(_, q)| **q > 0)
+                .map(|(k, v)| (k.clone(), *v))
+                .collect();
+            if change_lovelace > 0 || !nonzero_change_assets.is_empty() {
+                let mut change_out = Output::new(change_addr.clone(), change_lovelace);
+                for (k, q) in &nonzero_change_assets {
+                    if k.len() < 56 {
+                        return Err(WalletError::Derivation(
+                            "change asset key shorter than 56 chars".into(),
+                        ));
+                    }
+                    let p = parse_pkh(&k[..56])?;
+                    let n = parse_asset_name(&k[56..])?;
+                    change_out = change_out
+                        .add_asset(p, n, *q)
+                        .map_err(|e| WalletError::Derivation(format!("change add_asset: {e}")))?;
+                }
+                staging = staging.output(change_out);
+            }
+
+            staging = staging
+                .mint_asset(policy_id, ref_name.clone(), 1)
+                .map_err(|e| WalletError::Derivation(format!("mint ref: {e}")))?
+                .mint_asset(policy_id, user_name.clone(), 1)
+                .map_err(|e| WalletError::Derivation(format!("mint user: {e}")))?
+                .script(ScriptKind::Native, script_cbor.clone())
+                .disclosed_signer(payment_pkh)
+                .fee(fee)
+                .network_id(network_id);
+
+            Ok(staging)
+        };
 
     // Pass 1 — placeholder fee, measure unsigned size, recompute.
     let change_pass1 = total_in
@@ -803,25 +801,24 @@ pub fn build_signed_cip68_nft_mint(
     let real_fee = params.min_fee_for_size(est_signed);
 
     let token_change = !input_assets.is_empty();
-    let (final_fee, final_change) = match total_in
-        .checked_sub(user_lovelace + ref_lovelace + real_fee)
-    {
-        Some(c) if c >= params.min_utxo_lovelace || token_change => {
-            if token_change && c < params.min_utxo_lovelace {
-                return Err(WalletError::Derivation(format!(
-                    "insufficient ADA for token-bearing change: change={c}, min={}",
-                    params.min_utxo_lovelace
-                )));
+    let (final_fee, final_change) =
+        match total_in.checked_sub(user_lovelace + ref_lovelace + real_fee) {
+            Some(c) if c >= params.min_utxo_lovelace || token_change => {
+                if token_change && c < params.min_utxo_lovelace {
+                    return Err(WalletError::Derivation(format!(
+                        "insufficient ADA for token-bearing change: change={c}, min={}",
+                        params.min_utxo_lovelace
+                    )));
+                }
+                (real_fee, c)
             }
-            (real_fee, c)
-        }
-        Some(c) => (real_fee + c, 0),
-        None => {
-            return Err(WalletError::Derivation(format!(
-                "insufficient funds for fee: total_in={total_in} fee={real_fee}"
-            )))
-        }
-    };
+            Some(c) => (real_fee + c, 0),
+            None => {
+                return Err(WalletError::Derivation(format!(
+                    "insufficient funds for fee: total_in={total_in} fee={real_fee}"
+                )))
+            }
+        };
 
     let staging2 = build_with_fee(final_fee, final_change)?;
     let built = staging2
@@ -949,7 +946,11 @@ mod tests {
             &ProtocolParams::default(),
         )
         .expect("mint builds + signs");
-        assert!(cbor.len() > 200, "mint cbor too short: {} bytes", cbor.len());
+        assert!(
+            cbor.len() > 200,
+            "mint cbor too short: {} bytes",
+            cbor.len()
+        );
     }
 
     #[test]
@@ -1047,7 +1048,10 @@ mod tests {
                 break;
             }
         }
-        assert!(found_inline_datum, "ref NFT output must carry an inline datum");
+        assert!(
+            found_inline_datum,
+            "ref NFT output must carry an inline datum"
+        );
     }
 
     #[test]
@@ -1085,8 +1089,8 @@ mod tests {
         // Decode the resulting tx and confirm:
         // 1. aux_data is present
         // 2. body.auxiliary_data_hash is populated
-        let tx = pallas_primitives::conway::Tx::decode_fragment(&cbor)
-            .expect("decode signed mint cbor");
+        let tx =
+            pallas_primitives::conway::Tx::decode_fragment(&cbor).expect("decode signed mint cbor");
         assert!(
             tx.transaction_body.auxiliary_data_hash.is_some(),
             "aux_data_hash must be set when metadata is attached"

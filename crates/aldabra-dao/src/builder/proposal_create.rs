@@ -49,9 +49,7 @@ use crate::agora::governor::GovernorDatum;
 use crate::agora::proposal::{
     ProposalDatum, ProposalStatus, ProposalThresholds, ProposalTimingConfig, ProposalVotes,
 };
-use crate::agora::stake::{
-    Credential, ProposalAction, ProposalLock, StakeDatum, StakeRedeemer,
-};
+use crate::agora::stake::{Credential, ProposalAction, ProposalLock, StakeDatum, StakeRedeemer};
 use crate::config::{DaoConfig, DaoNetwork};
 use crate::error::{DaoError, DaoResult};
 
@@ -156,9 +154,9 @@ impl ReferenceUtxo {
         let (h, i) = s.split_once('#').ok_or_else(|| {
             DaoError::Config(format!("reference utxo {s:?} not in 'txhash#index' form"))
         })?;
-        let idx: u32 = i.parse().map_err(|e| {
-            DaoError::Config(format!("reference utxo index {i:?} not a u32: {e}"))
-        })?;
+        let idx: u32 = i
+            .parse()
+            .map_err(|e| DaoError::Config(format!("reference utxo index {i:?} not a u32: {e}")))?;
         Ok(Self {
             tx_hash_hex: h.to_string(),
             output_index: idx,
@@ -247,9 +245,7 @@ pub fn build_unsigned_proposal_create(
     // AUDIT-C2 + governor's `CreateProposal` invariants. Catch these
     // client-side rather than waste fees on a phase-2 reject.
     if !matches!(&args.stake_in.datum.owner, Credential::PubKey(h) if *h == args.proposer_pkh) {
-        return Err(DaoError::State(format!(
-            "stake owner pkh does not match proposer pkh — proposer must own the stake input"
-        )));
+        return Err(DaoError::State("stake owner pkh does not match proposer pkh — proposer must own the stake input".to_string()));
     }
     let create_threshold = args.governor.datum.proposal_thresholds.create;
     if (args.stake_in.datum.staked_amount as i128) < (create_threshold as i128) {
@@ -303,8 +299,7 @@ pub fn build_unsigned_proposal_create(
     let funding = ada_only
         .iter()
         .find(|u| {
-            !(u.tx_hash_hex == collateral.tx_hash_hex
-                && u.output_index == collateral.output_index)
+            !(u.tx_hash_hex == collateral.tx_hash_hex && u.output_index == collateral.output_index)
         })
         .cloned()
         .ok_or_else(|| {
@@ -332,9 +327,8 @@ pub fn build_unsigned_proposal_create(
     //
     // For InfoOnly: both ResultTag(0) and ResultTag(1) map to empty inner
     // maps (no effect scripts trigger regardless of vote outcome).
-    let empty_inner: PlutusData = PlutusData::Map(KeyValuePairs::from(
-        Vec::<(PlutusData, PlutusData)>::new(),
-    ));
+    let empty_inner: PlutusData =
+        PlutusData::Map(KeyValuePairs::from(Vec::<(PlutusData, PlutusData)>::new()));
     let effects_pd = PlutusData::Map(KeyValuePairs::from(vec![
         (crate::agora::plutus_data::int(0)?, empty_inner.clone()),
         (crate::agora::plutus_data::int(1)?, empty_inner),
@@ -345,10 +339,14 @@ pub fn build_unsigned_proposal_create(
         effects_raw: effects_pd,
         status: ProposalStatus::Draft,
         cosigners: vec![proposer_cred.clone()],
-        thresholds: ProposalThresholds { ..args.governor.datum.proposal_thresholds.clone() },
+        thresholds: ProposalThresholds {
+            ..args.governor.datum.proposal_thresholds.clone()
+        },
         // Vote keys MUST equal effects keys (per pisEffectsVotesCompatible).
         votes: ProposalVotes(vec![(0, 0), (1, 0)]),
-        timing_config: ProposalTimingConfig { ..args.governor.datum.proposal_timings.clone() },
+        timing_config: ProposalTimingConfig {
+            ..args.governor.datum.proposal_timings.clone()
+        },
         starting_time: args.starting_time_ms,
     };
 
@@ -394,15 +392,12 @@ pub fn build_unsigned_proposal_create(
     // Mint redeemer: per `Agora/Proposal/Scripts.hs:118` the policy is
     // `\_gst _redeemer ctx -> ...` — redeemer is unused. Constr 0 [] is fine.
 
-    let governor_spend_redeemer_cbor =
-        minicbor::to_vec(&crate::agora::plutus_data::int(0)?)
-            .map_err(|e| DaoError::Cbor(format!("governor spend redeemer encode: {e}")))?;
-    let stake_spend_redeemer_cbor =
-        minicbor::to_vec(&StakeRedeemer::PermitVote.to_plutus_data()?)
-            .map_err(|e| DaoError::Cbor(format!("stake spend redeemer encode: {e}")))?;
-    let mint_redeemer_cbor =
-        minicbor::to_vec(&crate::agora::plutus_data::constr(0, vec![]))
-            .map_err(|e| DaoError::Cbor(format!("mint redeemer encode: {e}")))?;
+    let governor_spend_redeemer_cbor = minicbor::to_vec(&crate::agora::plutus_data::int(0)?)
+        .map_err(|e| DaoError::Cbor(format!("governor spend redeemer encode: {e}")))?;
+    let stake_spend_redeemer_cbor = minicbor::to_vec(&StakeRedeemer::PermitVote.to_plutus_data()?)
+        .map_err(|e| DaoError::Cbor(format!("stake spend redeemer encode: {e}")))?;
+    let mint_redeemer_cbor = minicbor::to_vec(crate::agora::plutus_data::constr(0, vec![]))
+        .map_err(|e| DaoError::Cbor(format!("mint redeemer encode: {e}")))?;
 
     // ---- balance + change -------------------------------------------------
     //
@@ -463,7 +458,10 @@ pub fn build_unsigned_proposal_create(
         parse_tx_hash(&args.stake_in.tx_hash_hex)?,
         args.stake_in.output_index as u64,
     );
-    let funding_input = Input::new(parse_tx_hash(&funding.tx_hash_hex)?, funding.output_index as u64);
+    let funding_input = Input::new(
+        parse_tx_hash(&funding.tx_hash_hex)?,
+        funding.output_index as u64,
+    );
     let collateral_input = Input::new(
         parse_tx_hash(&collateral.tx_hash_hex)?,
         collateral.output_index as u64,
@@ -481,16 +479,19 @@ pub fn build_unsigned_proposal_create(
         args.proposal_st_policy_ref.output_index as u64,
     );
 
-    let proposal_st_policy_hash = parse_script_hash(args.cfg.proposal_st_policy.as_deref().ok_or_else(|| {
-        DaoError::Config(
-            "proposal_st_policy not set on DaoConfig — register or discover_scripts first".into(),
-        )
-    })?)?;
-    let stake_st_policy_hash = parse_script_hash(args.cfg.stake_st_policy.as_deref().ok_or_else(|| {
-        DaoError::Config(
-            "stake_st_policy not set on DaoConfig — register or discover_scripts first".into(),
-        )
-    })?)?;
+    let proposal_st_policy_hash =
+        parse_script_hash(args.cfg.proposal_st_policy.as_deref().ok_or_else(|| {
+            DaoError::Config(
+                "proposal_st_policy not set on DaoConfig — register or discover_scripts first"
+                    .into(),
+            )
+        })?)?;
+    let stake_st_policy_hash =
+        parse_script_hash(args.cfg.stake_st_policy.as_deref().ok_or_else(|| {
+            DaoError::Config(
+                "stake_st_policy not set on DaoConfig — register or discover_scripts first".into(),
+            )
+        })?)?;
     let stake_st_asset_name = hex::decode(&args.stake_in.stake_st_asset_name_hex)
         .map_err(|e| DaoError::Config(format!("stake_st_asset_name_hex decode: {e}")))?;
     let gov_token_policy_hash = parse_script_hash(&args.cfg.gov_token_policy)?;
@@ -516,11 +517,13 @@ pub fn build_unsigned_proposal_create(
     let new_stake_output = Output::new(stakes_addr, new_stake_lovelace)
         .set_inline_datum(new_stake_datum_cbor.clone())
         .add_asset(stake_st_policy_hash, stake_st_asset_name.clone(), 1)
-        .and_then(|o| o.add_asset(
-            gov_token_policy_hash,
-            gov_token_name_bytes.clone(),
-            args.stake_in.gov_token_qty,
-        ))
+        .and_then(|o| {
+            o.add_asset(
+                gov_token_policy_hash,
+                gov_token_name_bytes.clone(),
+                args.stake_in.gov_token_qty,
+            )
+        })
         .map_err(|e| DaoError::Backend(format!("add stake-output assets: {e}")))?;
 
     // New proposal output: ProposalST + min-utxo + datum.
@@ -596,7 +599,8 @@ pub fn build_unsigned_proposal_create(
     // Sulkta-shape governors with 30min windows, the legacy 1799-slot
     // const fits. For tiny test DAOs (preprod_test: 30s) it must shrink
     // to the per-DAO budget. Subtract 1 slot for safety against round-up.
-    let max_width_slots = ((args.governor.datum.create_proposal_time_range_max_width / 1_000) as u64)
+    let max_width_slots = ((args.governor.datum.create_proposal_time_range_max_width / 1_000)
+        as u64)
         .saturating_sub(1)
         .min(VALIDITY_RANGE_SLOTS);
     // 2026-05-07: anchor the validity range to caller-supplied
@@ -625,14 +629,12 @@ pub fn build_unsigned_proposal_create(
     staging = staging.valid_from_slot(valid_from);
     staging = staging.invalid_from_slot(invalid_from);
 
-    let proposer_pkh_arr: [u8; 28] = args
-        .proposer_pkh
-        .as_slice()
-        .try_into()
-        .map_err(|_| DaoError::Datum(format!(
+    let proposer_pkh_arr: [u8; 28] = args.proposer_pkh.as_slice().try_into().map_err(|_| {
+        DaoError::Datum(format!(
             "proposer_pkh must be 28 bytes, got {}",
             args.proposer_pkh.len()
-        )))?;
+        ))
+    })?;
     staging = staging.disclosed_signer(Hash::<28>::from(proposer_pkh_arr));
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);
@@ -696,7 +698,8 @@ pub(super) fn parse_tx_hash(hex_str: &str) -> DaoResult<Hash<32>> {
 }
 
 pub(super) fn parse_script_hash(hex_str: &str) -> DaoResult<Hash<28>> {
-    let bytes = hex::decode(hex_str).map_err(|e| DaoError::Cbor(format!("script_hash hex: {e}")))?;
+    let bytes =
+        hex::decode(hex_str).map_err(|e| DaoError::Cbor(format!("script_hash hex: {e}")))?;
     if bytes.len() != 28 {
         return Err(DaoError::Cbor(format!(
             "script_hash must be 28 bytes, got {}",

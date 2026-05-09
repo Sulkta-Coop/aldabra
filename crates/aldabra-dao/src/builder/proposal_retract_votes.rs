@@ -86,12 +86,8 @@ use pallas_codec::minicbor;
 use pallas_crypto::hash::Hash;
 use pallas_txbuilder::{BuildConway, Input, Output, ScriptKind, StagingTransaction};
 
-use crate::agora::proposal::{
-    ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalVotes,
-};
-use crate::agora::stake::{
-    Credential, ProposalAction, ProposalLock, StakeDatum, StakeRedeemer,
-};
+use crate::agora::proposal::{ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalVotes};
+use crate::agora::stake::{Credential, ProposalAction, ProposalLock, StakeDatum, StakeRedeemer};
 use crate::config::{DaoConfig, DaoNetwork};
 use crate::error::{DaoError, DaoResult};
 
@@ -176,7 +172,8 @@ pub fn build_unsigned_proposal_retract_votes(
     };
     if !voter_is_owner && !voter_is_delegate {
         return Err(DaoError::State(
-            "voter pkh is neither stake owner nor delegatee — cannot retract with this stake".into(),
+            "voter pkh is neither stake owner nor delegatee — cannot retract with this stake"
+                .into(),
         ));
     }
 
@@ -210,21 +207,28 @@ pub fn build_unsigned_proposal_retract_votes(
         args.proposal.datum.starting_time + args.proposal.datum.timing_config.draft_time;
     let voting_end_ms = voting_start_ms + args.proposal.datum.timing_config.voting_time;
     let tx_lower_ms = args.validity_lower_ms;
-    let tx_upper_ms = tx_lower_ms
-        + (VALIDITY_RANGE_SLOTS as i64) * 1000;
+    let tx_upper_ms = tx_lower_ms + (VALIDITY_RANGE_SLOTS as i64) * 1000;
     let in_voting_window = tx_lower_ms >= voting_start_ms && tx_upper_ms <= voting_end_ms;
-    let proposal_datum_will_change = args.proposal.datum.status == ProposalStatus::VotingReady
-        && in_voting_window;
+    let proposal_datum_will_change =
+        args.proposal.datum.status == ProposalStatus::VotingReady && in_voting_window;
 
-    // Voter cooldown preflight (only applies when removing Voted locks
-    // outside the RemoveAllLocks path — i.e. proposal is NOT Finished).
-    // Per `premoveLocks`, a Voted lock must satisfy
-    // `createdAt + minStakeVotingTime ≤ lowerBound` to be removable.
+    // Voter cooldown preflight. Per Agora's `premoveLocks`, a Voted lock
+    // must satisfy `createdAt + minStakeVotingTime ≤ lowerBound` to be
+    // removable — UNLESS the retract also mutates the proposal's vote
+    // tally (i.e. retracting during the voting window of a VotingReady
+    // proposal). In that path the validator takes a different branch
+    // (Vote-with-RetractVotes / UnlockStake) where cooldown does NOT
+    // apply. Cooldown only matters for "lock cleanup after voting
+    // closed but before Finished" — the post-window pre-Finished case.
     let unlock_cooldown = args.proposal.datum.timing_config.min_stake_voting_time;
     let mut voted_lock_to_retract: Option<&ProposalLock> = None;
     for lock in &locks_for_proposal {
         if let ProposalAction::Voted { posix_time, .. } = &lock.action {
-            if matches!(mode, RetractMode::RemoveVoterLockOnly) {
+            // Skip cooldown when proposal datum WILL change (in-voting-window
+            // path) or when we're in RemoveAllLocks mode (Finished path).
+            let cooldown_required =
+                matches!(mode, RetractMode::RemoveVoterLockOnly) && !proposal_datum_will_change;
+            if cooldown_required {
                 let ready_at = posix_time
                     .checked_add(unlock_cooldown)
                     .ok_or_else(|| DaoError::State("cooldown overflow".into()))?;
@@ -232,11 +236,7 @@ pub fn build_unsigned_proposal_retract_votes(
                     return Err(DaoError::State(format!(
                         "Voted lock for proposal #{} not past cooldown yet: \
                          tx_lower_ms={} < createdAt({})+minStakeVotingTime({})={}",
-                        proposal_id,
-                        tx_lower_ms,
-                        posix_time,
-                        unlock_cooldown,
-                        ready_at
+                        proposal_id, tx_lower_ms, posix_time, unlock_cooldown, ready_at
                     )));
                 }
             }
@@ -386,8 +386,7 @@ pub fn build_unsigned_proposal_retract_votes(
     let funding = ada_only
         .iter()
         .find(|u| {
-            !(u.tx_hash_hex == collateral.tx_hash_hex
-                && u.output_index == collateral.output_index)
+            !(u.tx_hash_hex == collateral.tx_hash_hex && u.output_index == collateral.output_index)
         })
         .cloned()
         .ok_or_else(|| {
@@ -440,7 +439,10 @@ pub fn build_unsigned_proposal_retract_votes(
         parse_tx_hash(&args.proposal.tx_hash_hex)?,
         args.proposal.output_index as u64,
     );
-    let funding_input = Input::new(parse_tx_hash(&funding.tx_hash_hex)?, funding.output_index as u64);
+    let funding_input = Input::new(
+        parse_tx_hash(&funding.tx_hash_hex)?,
+        funding.output_index as u64,
+    );
     let collateral_input = Input::new(
         parse_tx_hash(&collateral.tx_hash_hex)?,
         collateral.output_index as u64,
@@ -454,14 +456,20 @@ pub fn build_unsigned_proposal_retract_votes(
         args.proposal_validator_ref.output_index as u64,
     );
 
-    let stake_st_policy_hash = parse_script_hash(args.cfg.stake_st_policy.as_deref().ok_or_else(|| {
-        DaoError::Config("stake_st_policy not set on DaoConfig".into())
-    })?)?;
+    let stake_st_policy_hash = parse_script_hash(
+        args.cfg
+            .stake_st_policy
+            .as_deref()
+            .ok_or_else(|| DaoError::Config("stake_st_policy not set on DaoConfig".into()))?,
+    )?;
     let stake_st_asset_name = hex::decode(&args.stake_in.stake_st_asset_name_hex)
         .map_err(|e| DaoError::Config(format!("stake_st_asset_name_hex decode: {e}")))?;
-    let proposal_st_policy_hash = parse_script_hash(args.cfg.proposal_st_policy.as_deref().ok_or_else(|| {
-        DaoError::Config("proposal_st_policy not set on DaoConfig".into())
-    })?)?;
+    let proposal_st_policy_hash = parse_script_hash(
+        args.cfg
+            .proposal_st_policy
+            .as_deref()
+            .ok_or_else(|| DaoError::Config("proposal_st_policy not set on DaoConfig".into()))?,
+    )?;
     let proposal_st_asset_name = hex::decode(&args.proposal.proposal_st_asset_name_hex)
         .map_err(|e| DaoError::Config(format!("proposal_st_asset_name_hex decode: {e}")))?;
     let gov_token_policy_hash = parse_script_hash(&args.cfg.gov_token_policy)?;
@@ -476,11 +484,13 @@ pub fn build_unsigned_proposal_retract_votes(
     let new_stake_output = Output::new(stakes_addr, new_stake_lovelace)
         .set_inline_datum(new_stake_datum_cbor.clone())
         .add_asset(stake_st_policy_hash, stake_st_asset_name, 1)
-        .and_then(|o| o.add_asset(
-            gov_token_policy_hash,
-            gov_token_name_bytes,
-            args.stake_in.gov_token_qty,
-        ))
+        .and_then(|o| {
+            o.add_asset(
+                gov_token_policy_hash,
+                gov_token_name_bytes,
+                args.stake_in.gov_token_qty,
+            )
+        })
         .map_err(|e| DaoError::Backend(format!("add stake-output assets: {e}")))?;
 
     let new_proposal_output = Output::new(proposal_addr, new_proposal_lovelace)
@@ -532,14 +542,12 @@ pub fn build_unsigned_proposal_retract_votes(
     staging = staging.invalid_from_slot(args.tip_slot + VALIDITY_RANGE_SLOTS);
 
     // Disclosed signer: voter pkh.
-    let voter_pkh_arr: [u8; 28] = args
-        .voter_pkh
-        .as_slice()
-        .try_into()
-        .map_err(|_| DaoError::Datum(format!(
+    let voter_pkh_arr: [u8; 28] = args.voter_pkh.as_slice().try_into().map_err(|_| {
+        DaoError::Datum(format!(
             "voter_pkh must be 28 bytes, got {}",
             args.voter_pkh.len()
-        )))?;
+        ))
+    })?;
     staging = staging.disclosed_signer(Hash::<28>::from(voter_pkh_arr));
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);
@@ -746,11 +754,7 @@ mod tests {
                 action: ProposalAction::Created,
             },
         ];
-        let args = sample_args(
-            sample_proposal_datum_finished(),
-            locks,
-            1_780_010_000_000,
-        );
+        let args = sample_args(sample_proposal_datum_finished(), locks, 1_780_010_000_000);
         let unsigned = build_unsigned_proposal_retract_votes(args).expect("build");
         assert_eq!(unsigned.proposal_id, 7);
         assert_eq!(unsigned.locks_removed, 2);
@@ -796,11 +800,7 @@ mod tests {
             proposal_id: 99,
             action: ProposalAction::Created,
         }];
-        let args = sample_args(
-            sample_proposal_datum_finished(),
-            locks,
-            1_780_010_000_000,
-        );
+        let args = sample_args(sample_proposal_datum_finished(), locks, 1_780_010_000_000);
         let err = build_unsigned_proposal_retract_votes(args).unwrap_err();
         assert!(err.to_string().contains("no locks for proposal"));
     }
@@ -842,7 +842,8 @@ mod tests {
         let args = sample_args(proposal, locks, validity_lower);
         let err = build_unsigned_proposal_retract_votes(args).unwrap_err();
         assert!(
-            err.to_string().contains("validator requires votes to change"),
+            err.to_string()
+                .contains("validator requires votes to change"),
             "unexpected err: {err}"
         );
     }
@@ -853,14 +854,12 @@ mod tests {
             proposal_id: 7,
             action: ProposalAction::Created,
         }];
-        let mut args = sample_args(
-            sample_proposal_datum_finished(),
-            locks,
-            1_780_010_000_000,
-        );
+        let mut args = sample_args(sample_proposal_datum_finished(), locks, 1_780_010_000_000);
         args.voter_pkh = vec![0xee; 28];
         let err = build_unsigned_proposal_retract_votes(args).unwrap_err();
-        assert!(err.to_string().contains("neither stake owner nor delegatee"));
+        assert!(err
+            .to_string()
+            .contains("neither stake owner nor delegatee"));
     }
 
     #[test]

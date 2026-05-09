@@ -136,8 +136,7 @@ fn json_to_plutus_data(v: &Value) -> Result<PlutusData, WalletError> {
         Value::Object(map) => {
             let mut pairs: Vec<(PlutusData, PlutusData)> = Vec::with_capacity(map.len());
             for (k, vv) in map {
-                let key =
-                    PlutusData::BoundedBytes(BoundedBytes::from(k.as_bytes().to_vec()));
+                let key = PlutusData::BoundedBytes(BoundedBytes::from(k.as_bytes().to_vec()));
                 let value = json_to_plutus_data(vv)?;
                 pairs.push((key, value));
             }
@@ -165,9 +164,8 @@ pub fn build_cip68_datum_cbor(metadata: &Value) -> Result<Vec<u8>, WalletError> 
     }
     let metadata_pd = json_to_plutus_data(metadata)?;
 
-    let version_pd = PlutusData::BigInt(BigInt::Int(
-        pallas_codec::utils::Int::from(CIP68_VERSION_2),
-    ));
+    let version_pd =
+        PlutusData::BigInt(BigInt::Int(pallas_codec::utils::Int::from(CIP68_VERSION_2)));
 
     // "extra" — Constr 0 with no fields (Plutus unit).
     let extra_pd = PlutusData::Constr(Constr {

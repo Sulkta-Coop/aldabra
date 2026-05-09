@@ -107,14 +107,9 @@ async fn run() -> Result<()> {
             );
         };
 
-        let address = aldabra_core::derive_base_address(
-            &root,
-            cfg.network,
-            cfg.account,
-            cfg.index,
-        )?;
-        let payment_key =
-            aldabra_core::derive_payment_key(&root, cfg.account, cfg.index);
+        let address =
+            aldabra_core::derive_base_address(&root, cfg.network, cfg.account, cfg.index)?;
+        let payment_key = aldabra_core::derive_payment_key(&root, cfg.account, cfg.index);
         let stake_key = aldabra_core::derive_stake_key(&root, cfg.account);
         (payment_key, stake_key, address)
         // root drops here — XPrv::Drop wipes the 96 bytes
