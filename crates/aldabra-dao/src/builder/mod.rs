@@ -23,3 +23,6 @@ pub mod proposal_create;
 pub mod proposal_retract_votes;
 pub mod proposal_vote;
 pub mod stake_destroy;
+
+#[cfg(feature = "escrow_wip")]
+pub mod escrow_open;
