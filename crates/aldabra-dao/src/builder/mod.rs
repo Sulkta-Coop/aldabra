@@ -25,4 +25,6 @@ pub mod proposal_vote;
 pub mod stake_destroy;
 
 #[cfg(feature = "escrow_wip")]
+pub mod escrow_deposit;
+#[cfg(feature = "escrow_wip")]
 pub mod escrow_open;
