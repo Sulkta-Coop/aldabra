@@ -1,16 +1,17 @@
 # Cargo workspace root for aldabra.
 #
-# Three crates:
+# Four crates:
 #   aldabra-core   — key derivation, signing, types, mnemonic handling
 #   aldabra-chain  — pluggable chain backends (Koios, Ogmios). Trait-first.
-#   aldabra-mcp    — binary; the MCP server, glues core+chain together.
+#   aldabra-dao    — Agora-on-Cardano DAO interaction; multi-DAO from day 1.
+#   aldabra-mcp    — binary; the MCP server, glues core+chain+dao together.
 #
 # Named for the Aldabra giant tortoise (Aldabrachelys gigantea) — endemic
 # to the Aldabra atoll in the Seychelles, up to 250 kg, 150-year lifespan.
 # Long-lived, defended, slow but unstoppable. Fitting metaphor for a
 # wallet that holds your money.
 #
-# Workspace deps are pinned here so all three crates use the same versions.
+# Workspace deps are pinned here so all crates use the same versions.
 # Add a dep here, then reference it in each crate's Cargo.toml as
 #   foo = { workspace = true }
 [workspace]
@@ -18,6 +19,7 @@ resolver = "2"
 members = [
     "crates/aldabra-core",
     "crates/aldabra-chain",
+    "crates/aldabra-dao",
     "crates/aldabra-mcp",
 ]
 
@@ -99,10 +101,10 @@ rpassword = "7"
 # against the same commit. PR upstream pending; switch back to
 # crates.io once merged.
 [patch.crates-io]
-pallas-codec      = { git = "http://kayos:***REDACTED***@192.168.0.5:3001/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-crypto     = { git = "http://kayos:***REDACTED***@192.168.0.5:3001/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-primitives = { git = "http://kayos:***REDACTED***@192.168.0.5:3001/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-traverse   = { git = "http://kayos:***REDACTED***@192.168.0.5:3001/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-addresses  = { git = "http://kayos:***REDACTED***@192.168.0.5:3001/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-wallet     = { git = "http://kayos:***REDACTED***@192.168.0.5:3001/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-txbuilder  = { git = "http://kayos:***REDACTED***@192.168.0.5:3001/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-codec      = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-crypto     = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-primitives = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-traverse   = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-addresses  = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-wallet     = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-txbuilder  = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }

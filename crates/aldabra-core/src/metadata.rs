@@ -74,7 +74,11 @@ fn json_to_metadatum(v: &Value) -> Result<Metadatum, WalletError> {
         Value::Null => Err(WalletError::Derivation(
             "null is not representable in Cardano metadata".into(),
         )),
-        Value::Bool(b) => Ok(Metadatum::Int(Int(CborInt::from(if *b { 1i64 } else { 0 })))),
+        Value::Bool(b) => Ok(Metadatum::Int(Int(CborInt::from(if *b {
+            1i64
+        } else {
+            0
+        })))),
         Value::Number(n) => {
             let i = n.as_i64().ok_or_else(|| {
                 WalletError::Derivation(format!(
@@ -166,8 +170,7 @@ pub fn build_cip25_aux_data(
         plutus_scripts: None,
     });
 
-    minicbor::to_vec(&aux)
-        .map_err(|e| WalletError::Derivation(format!("encode CIP-25 aux: {e}")))
+    minicbor::to_vec(&aux).map_err(|e| WalletError::Derivation(format!("encode CIP-25 aux: {e}")))
 }
 
 fn decode_hex(s: &str) -> Result<Vec<u8>, WalletError> {

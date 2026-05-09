@@ -75,8 +75,7 @@ impl PlutusVersion {
 pub const MIN_COLLATERAL_LOVELACE: u64 = 5_000_000;
 
 fn parse_address(bech32: &str) -> Result<pallas_addresses::Address, WalletError> {
-    pallas_addresses::Address::from_bech32(bech32)
-        .map_err(|e| WalletError::Address(e.to_string()))
+    pallas_addresses::Address::from_bech32(bech32).map_err(|e| WalletError::Address(e.to_string()))
 }
 
 fn parse_tx_hash(hex_str: &str) -> Result<Hash<32>, WalletError> {
@@ -182,8 +181,7 @@ pub fn build_signed_plutus_spend(
     let funding = ada_only
         .iter()
         .find(|u| {
-            !(u.tx_hash_hex == collateral.tx_hash_hex
-                && u.output_index == collateral.output_index)
+            !(u.tx_hash_hex == collateral.tx_hash_hex && u.output_index == collateral.output_index)
         })
         .cloned()
         .ok_or_else(|| {
@@ -225,46 +223,43 @@ pub fn build_signed_plutus_spend(
         collateral.output_index as u64,
     );
 
-    let build_with_fee = |fee: u64,
-                         change_lovelace: u64|
-     -> Result<StagingTransaction, WalletError> {
-        let mut staging = StagingTransaction::new();
-        // PLUTUS-1: locked + funding as regular inputs (both consumed
-        // on happy path); collateral as collateral_input only.
-        staging = staging.input(locked_input.clone());
-        staging = staging.input(funding_input.clone());
-        staging = staging.collateral_input(collateral_input.clone());
-        staging = staging.output(Output::new(payout_addr.clone(), payout_lovelace));
-        if change_lovelace > 0 {
-            staging = staging.output(Output::new(change_addr.clone(), change_lovelace));
-        }
-        staging = staging
-            .script(script_version.to_script_kind(), script_cbor.to_vec())
-            .add_spend_redeemer(
-                locked_input.clone(),
-                redeemer_cbor.to_vec(),
-                Some(ex_units.into()),
-            )
-            .fee(fee)
-            .network_id(network_id);
-        if let Some(d) = witness_datum_cbor {
-            staging = staging.datum(d.to_vec());
-        }
-        // PLUTUS-4 audit fix: pallas-txbuilder only computes
-        // script_data_hash if language_view is set. Without it, the
-        // body's hash is None and the chain rejects with
-        // PPViewHashesDontMatch. PlutusV3 path requires a V3 cost
-        // model — caller-supplied via ProtocolParams.
-        if let Some(cost_model) = params.plutus_v3_cost_model.as_deref() {
-            if matches!(script_version, PlutusVersion::V3) {
-                staging = staging.language_view(
-                    script_version.to_script_kind(),
-                    cost_model.to_vec(),
-                );
+    let build_with_fee =
+        |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
+            let mut staging = StagingTransaction::new();
+            // PLUTUS-1: locked + funding as regular inputs (both consumed
+            // on happy path); collateral as collateral_input only.
+            staging = staging.input(locked_input.clone());
+            staging = staging.input(funding_input.clone());
+            staging = staging.collateral_input(collateral_input.clone());
+            staging = staging.output(Output::new(payout_addr.clone(), payout_lovelace));
+            if change_lovelace > 0 {
+                staging = staging.output(Output::new(change_addr.clone(), change_lovelace));
             }
-        }
-        Ok(staging)
-    };
+            staging = staging
+                .script(script_version.to_script_kind(), script_cbor.to_vec())
+                .add_spend_redeemer(
+                    locked_input.clone(),
+                    redeemer_cbor.to_vec(),
+                    Some(ex_units.into()),
+                )
+                .fee(fee)
+                .network_id(network_id);
+            if let Some(d) = witness_datum_cbor {
+                staging = staging.datum(d.to_vec());
+            }
+            // PLUTUS-4 audit fix: pallas-txbuilder only computes
+            // script_data_hash if language_view is set. Without it, the
+            // body's hash is None and the chain rejects with
+            // PPViewHashesDontMatch. PlutusV3 path requires a V3 cost
+            // model — caller-supplied via ProtocolParams.
+            if let Some(cost_model) = params.plutus_v3_cost_model.as_deref() {
+                if matches!(script_version, PlutusVersion::V3) {
+                    staging =
+                        staging.language_view(script_version.to_script_kind(), cost_model.to_vec());
+                }
+            }
+            Ok(staging)
+        };
 
     // Pass 1 — placeholder fee, measure unsigned size.
     let change_pass1 = total_in
@@ -316,7 +311,10 @@ pub fn looks_like_script_address(addr_bech32: &str) -> bool {
             // is a script-payment + key-delegation address; types 2,
             // 3, 5, 7 also have script payment parts. Matches header
             // bits where bit 4 = 1 for script payment.
-            bytes.first().map(|b| (b >> 4) & 0b0001 != 0).unwrap_or(false)
+            bytes
+                .first()
+                .map(|b| (b >> 4) & 0b0001 != 0)
+                .unwrap_or(false)
         })
         .unwrap_or(false)
 }

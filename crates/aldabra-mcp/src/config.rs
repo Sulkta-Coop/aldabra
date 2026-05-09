@@ -20,6 +20,13 @@ use thiserror::Error;
 pub struct Config {
     pub network: Network,
     pub koios_base: String,
+    /// Optional Koios bearer token (paid-tier JWT). Sourced from the
+    /// `ALDABRA_KOIOS_BEARER` env var only — never from the TOML file
+    /// or CLI args. Bearers are credentials and must not get persisted
+    /// alongside non-secret config. When set, every Koios request gets
+    /// `Authorization: Bearer <token>` and bypasses the public-tier
+    /// daily quota.
+    pub koios_bearer: Option<String>,
     pub account: u32,
     pub index: u32,
     pub data_dir: PathBuf,
@@ -138,17 +145,26 @@ impl Config {
             .or(file_cfg.koios_base)
             .unwrap_or_else(|| default_koios_for(network).to_string());
 
+        // Koios bearer is env-only — never sourced from disk. Empty
+        // string is treated as "no bearer" so that an unset systemd
+        // EnvironmentFile entry doesn't accidentally send `Bearer ""`.
+        let koios_bearer = std::env::var("ALDABRA_KOIOS_BEARER")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+
         let account = match std::env::var("ALDABRA_ACCOUNT") {
-            Ok(s) => s
-                .parse::<u32>()
-                .map_err(|_| ConfigError::EnvParse { var: "ALDABRA_ACCOUNT", value: s })?,
+            Ok(s) => s.parse::<u32>().map_err(|_| ConfigError::EnvParse {
+                var: "ALDABRA_ACCOUNT",
+                value: s,
+            })?,
             Err(_) => file_cfg.account.unwrap_or(0),
         };
 
         let index = match std::env::var("ALDABRA_INDEX") {
-            Ok(s) => s
-                .parse::<u32>()
-                .map_err(|_| ConfigError::EnvParse { var: "ALDABRA_INDEX", value: s })?,
+            Ok(s) => s.parse::<u32>().map_err(|_| ConfigError::EnvParse {
+                var: "ALDABRA_INDEX",
+                value: s,
+            })?,
             Err(_) => file_cfg.index.unwrap_or(0),
         };
 
@@ -165,6 +181,7 @@ impl Config {
         Ok(Self {
             network,
             koios_base,
+            koios_bearer,
             account,
             index,
             data_dir,
@@ -201,9 +218,18 @@ mod tests {
 
     #[test]
     fn parse_network_accepts_canonical_names() {
-        assert!(matches!(parse_network("mainnet").unwrap(), Network::Mainnet));
-        assert!(matches!(parse_network("Preview").unwrap(), Network::Preview));
-        assert!(matches!(parse_network("PREPROD").unwrap(), Network::Preprod));
+        assert!(matches!(
+            parse_network("mainnet").unwrap(),
+            Network::Mainnet
+        ));
+        assert!(matches!(
+            parse_network("Preview").unwrap(),
+            Network::Preview
+        ));
+        assert!(matches!(
+            parse_network("PREPROD").unwrap(),
+            Network::Preprod
+        ));
     }
 
     #[test]
@@ -229,8 +255,7 @@ mod tests {
         assert_eq!(default_max_send_for(Network::Preprod), 100_000_000);
         assert_eq!(default_max_send_for(Network::Preview), 100_000_000);
         assert!(
-            default_max_send_for(Network::Mainnet)
-                < default_max_send_for(Network::Preprod),
+            default_max_send_for(Network::Mainnet) < default_max_send_for(Network::Preprod),
             "mainnet default must be strictly tighter than preprod"
         );
     }

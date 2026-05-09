@@ -108,17 +108,43 @@ pub struct KoiosClient {
 }
 
 impl KoiosClient {
-    /// Construct a client with the default 10-second timeout.
+    /// Construct a client with the default 10-second timeout and no
+    /// bearer (public-tier; subject to free-tier daily quotas).
     pub fn new(base_url: impl Into<String>) -> Self {
-        Self::with_timeout(base_url, DEFAULT_TIMEOUT)
+        Self::with_timeout_and_bearer(base_url, DEFAULT_TIMEOUT, None)
     }
 
-    /// Construct a client with a custom request timeout.
+    /// Construct a client with a custom request timeout, no bearer.
     pub fn with_timeout(base_url: impl Into<String>, timeout: Duration) -> Self {
+        Self::with_timeout_and_bearer(base_url, timeout, None)
+    }
+
+    /// Construct a client with optional `Authorization: Bearer <token>`
+    /// applied to every request. Used for paid-tier Koios access — the
+    /// JWT comes from the operator-supplied `ALDABRA_KOIOS_BEARER` env
+    /// var (NEVER from the on-disk config, NEVER hardcoded). Pass
+    /// `None` for the free public tier.
+    pub fn with_timeout_and_bearer(
+        base_url: impl Into<String>,
+        timeout: Duration,
+        bearer: Option<&str>,
+    ) -> Self {
+        let mut builder = Client::builder().timeout(timeout);
+        if let Some(token) = bearer {
+            // Default header is applied to every request the client
+            // emits — request-level overrides still possible but no
+            // builder code path needs to remember to set it.
+            let mut hdrs = reqwest::header::HeaderMap::new();
+            let value = format!("Bearer {token}");
+            let mut hv = reqwest::header::HeaderValue::from_str(&value)
+                .expect("ALDABRA_KOIOS_BEARER contains invalid header bytes");
+            hv.set_sensitive(true);
+            hdrs.insert(reqwest::header::AUTHORIZATION, hv);
+            builder = builder.default_headers(hdrs);
+        }
         Self {
             base_url: base_url.into(),
-            http: Client::builder()
-                .timeout(timeout)
+            http: builder
                 .build()
                 .expect("reqwest client builds with rustls + json features"),
         }
@@ -243,7 +269,9 @@ impl ChainBackend for KoiosClient {
     }
 
     async fn get_balance(&self, address: &str) -> Result<Balance, ChainError> {
-        let body = AddressesBody { addresses: vec![address] };
+        let body = AddressesBody {
+            addresses: vec![address],
+        };
         let raw: Vec<KoiosAddressInfo> = self.post_json("address_info", &body).await?;
 
         // Empty array = address has no on-chain history yet — treat
@@ -312,11 +340,15 @@ impl ChainBackend for KoiosClient {
     }
 
     async fn tx_status(&self, tx_hash: &str) -> Result<TxStatus, ChainError> {
-        let body = TxHashesBody { tx_hashes: vec![tx_hash] };
+        let body = TxHashesBody {
+            tx_hashes: vec![tx_hash],
+        };
         let raw: Vec<KoiosTxStatusResp> = self.post_json("tx_status", &body).await?;
         match raw.into_iter().next() {
             Some(info) => match info.num_confirmations {
-                Some(n) if n > 0 => Ok(TxStatus::Confirmed { num_confirmations: n }),
+                Some(n) if n > 0 => Ok(TxStatus::Confirmed {
+                    num_confirmations: n,
+                }),
                 Some(_) | None => Ok(TxStatus::Pending),
             },
             None => Ok(TxStatus::NotFound),
@@ -408,7 +440,11 @@ mod tests {
     #[test]
     fn deserializes_utxo_response() {
         let raw: Vec<KoiosUtxo> = serde_json::from_str(SAMPLE_UTXOS).unwrap();
-        let utxos: Vec<Utxo> = raw.into_iter().map(convert_utxo).collect::<Result<_, _>>().unwrap();
+        let utxos: Vec<Utxo> = raw
+            .into_iter()
+            .map(convert_utxo)
+            .collect::<Result<_, _>>()
+            .unwrap();
         assert_eq!(utxos.len(), 2);
         assert_eq!(utxos[0].lovelace, 1_500_000);
         assert!(utxos[0].assets.is_empty());
@@ -504,7 +540,9 @@ mod tests {
 
     #[test]
     fn tx_status_serializes_with_tag() {
-        let confirmed = TxStatus::Confirmed { num_confirmations: 17 };
+        let confirmed = TxStatus::Confirmed {
+            num_confirmations: 17,
+        };
         let json = serde_json::to_string(&confirmed).unwrap();
         assert!(json.contains("\"status\":\"confirmed\""));
         assert!(json.contains("\"num_confirmations\":17"));
@@ -556,6 +594,10 @@ mod tests {
         let result = client.get_balance(known_addr).await;
         // We don't assert a specific balance — just that the
         // request shape is valid and the response decodes.
-        assert!(result.is_ok(), "live balance call failed: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "live balance call failed: {:?}",
+            result.err()
+        );
     }
 }

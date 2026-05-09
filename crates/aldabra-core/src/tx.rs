@@ -45,7 +45,21 @@
 use ed25519_bip32::XPrv;
 use pallas_addresses::Address as PallasAddress;
 use pallas_crypto::key::ed25519::SecretKeyExtended;
-use pallas_txbuilder::{BuildConway, BuiltTransaction, Input, Output, StagingTransaction};
+use pallas_txbuilder::{
+    BuildConway, BuiltTransaction, Input, Output, ScriptKind, StagingTransaction,
+};
+
+/// Reference-script attached to a tx output. Used to deploy Plutus
+/// validators / minting policies as reusable on-chain references so
+/// downstream txs can spend from / mint under those scripts via
+/// `--tx-in-script-file ref` semantics instead of inline-witnessing
+/// the entire CBOR every time. Each ref-script carries its language
+/// (PlutusV1/V2/V3 — Native is also valid but rare).
+#[derive(Debug, Clone, Copy)]
+pub struct ReferenceScriptSpec<'a> {
+    pub kind: ScriptKind,
+    pub cbor: &'a [u8],
+}
 use pallas_wallet::PrivateKey;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
@@ -79,6 +93,11 @@ pub struct ProtocolParams {
     /// `None`, Plutus paths skip script_data_hash and the chain will
     /// reject with `PPViewHashesDontMatch`.
     pub plutus_v3_cost_model: Option<Vec<i64>>,
+    /// Conway DRep registration deposit (ledger param `drep_deposit`).
+    /// Mainnet default: 500 ADA. Used by `governance::build_signed_drep_*`.
+    /// Pass the chain's current value when constructing — registering
+    /// with the wrong amount fails ledger validation silently.
+    pub drep_deposit_lovelace: u64,
 }
 
 impl Default for ProtocolParams {
@@ -95,6 +114,7 @@ impl Default for ProtocolParams {
             // or fetched from `epoch_params`. None by default keeps
             // the ada-only / mint paths zero-cost.
             plutus_v3_cost_model: None,
+            drep_deposit_lovelace: 500_000_000,
         }
     }
 }
@@ -349,6 +369,7 @@ fn output_with_assets(
     lovelace: u64,
     assets: &std::collections::BTreeMap<String, u64>,
     inline_datum_cbor: Option<&[u8]>,
+    reference_script: Option<ReferenceScriptSpec<'_>>,
 ) -> Result<Output, WalletError> {
     let mut out = Output::new(addr.clone(), lovelace);
     for (key, qty) in assets {
@@ -370,6 +391,15 @@ fn output_with_assets(
     if let Some(datum) = inline_datum_cbor {
         out = out.set_inline_datum(datum.to_vec());
     }
+    // 2026-05-07: optional reference-script attached to the output.
+    // This is the on-chain equivalent of `cardano-cli ... --tx-out
+    // --tx-out-reference-script-file ...`. Once deployed, downstream
+    // txs can witness the script via `read_only_input` instead of
+    // inline-witnessing the full CBOR. Required for any DAO/dApp that
+    // wants to keep witness sizes manageable when validators are large.
+    if let Some(rs) = reference_script {
+        out = out.set_inline_script(rs.kind, rs.cbor.to_vec());
+    }
     Ok(out)
 }
 
@@ -380,6 +410,7 @@ fn build_staging_with_fee(
     to_lovelace: u64,
     to_assets: &std::collections::BTreeMap<String, u64>,
     to_inline_datum_cbor: Option<&[u8]>,
+    to_reference_script: Option<ReferenceScriptSpec<'_>>,
     change_addr: &PallasAddress,
     change_lovelace: u64,
     change_assets: &std::collections::BTreeMap<String, u64>,
@@ -396,6 +427,7 @@ fn build_staging_with_fee(
         to_lovelace,
         to_assets,
         to_inline_datum_cbor,
+        to_reference_script,
     )?);
     let nonzero_change_assets: std::collections::BTreeMap<String, u64> = change_assets
         .iter()
@@ -403,12 +435,14 @@ fn build_staging_with_fee(
         .map(|(k, v)| (k.clone(), *v))
         .collect();
     if change_lovelace > 0 || !nonzero_change_assets.is_empty() {
-        // Change output never carries an inline datum — it goes back to
-        // the wallet, which has no validator to satisfy.
+        // Change output never carries an inline datum or reference
+        // script — it goes back to the wallet, which has no validator
+        // to satisfy and no reason to publish a script there.
         staging = staging.output(output_with_assets(
             change_addr,
             change_lovelace,
             &nonzero_change_assets,
+            None,
             None,
         )?);
     }
@@ -456,15 +490,12 @@ pub struct UnsignedPayment {
     pub summary: PaymentSummary,
 }
 
-fn build_unsigned_bytes(
-    staging: StagingTransaction,
-) -> Result<Vec<u8>, WalletError> {
+fn build_unsigned_bytes(staging: StagingTransaction) -> Result<Vec<u8>, WalletError> {
     let built = staging
         .build_conway_raw()
         .map_err(|e| WalletError::Derivation(format!("conway build: {e}")))?;
     Ok(built.tx_bytes.0)
 }
-
 
 /// Internal helper — runs the two-pass fee refinement and returns
 /// the final `BuiltTransaction` plus a `PaymentSummary` describing
@@ -476,6 +507,13 @@ fn build_unsigned_bytes(
 /// script address with a datum the validator can read (AUDIT4-3
 /// fix). Change output never gets a datum — it goes back to the
 /// wallet which has no validator to satisfy.
+///
+/// `to_reference_script`, when `Some`, attaches the script bytes as
+/// a reference-script on the recipient output (Babbage/Conway era
+/// `--tx-out-reference-script-file`). Used to deploy a Plutus
+/// validator/policy as a reusable on-chain reference. Pairs naturally
+/// with sending to the wallet's own address — the wallet then "owns"
+/// (spends from) the ref-script UTxO any time it wants to retire it.
 #[allow(clippy::too_many_arguments)]
 fn prepare_payment(
     network: Network,
@@ -485,6 +523,7 @@ fn prepare_payment(
     lovelace: u64,
     assets_to_send: &[AssetSpec],
     to_inline_datum_cbor: Option<&[u8]>,
+    to_reference_script: Option<ReferenceScriptSpec<'_>>,
     params: &ProtocolParams,
 ) -> Result<(BuiltTransaction, PaymentSummary), WalletError> {
     let to_addr = parse_address(to_address_bech32)?;
@@ -573,6 +612,7 @@ fn prepare_payment(
         lovelace,
         &target_assets,
         to_inline_datum_cbor,
+        to_reference_script,
         &change_addr,
         change_pass1,
         &change_assets,
@@ -624,6 +664,7 @@ fn prepare_payment(
         lovelace,
         &target_assets,
         to_inline_datum_cbor,
+        to_reference_script,
         &change_addr,
         final_change,
         &change_assets,
@@ -746,6 +787,42 @@ pub fn build_signed_payment_with_assets(
     to_inline_datum_cbor: Option<&[u8]>,
     params: &ProtocolParams,
 ) -> Result<Vec<u8>, WalletError> {
+    build_signed_payment_extras(
+        payment_key,
+        network,
+        available_utxos,
+        change_address_bech32,
+        to_address_bech32,
+        lovelace,
+        assets_to_send,
+        to_inline_datum_cbor,
+        None,
+        params,
+    )
+}
+
+/// Build + sign a Conway-era payment with the full output extras —
+/// ADA + native assets + optional inline datum + optional reference
+/// script. Public superset of `build_signed_payment_with_assets`.
+///
+/// `to_reference_script`: when `Some`, attaches the script CBOR as a
+/// reference-script on the recipient output (Babbage/Conway era).
+/// Used to deploy a Plutus validator/policy as a reusable on-chain
+/// reference. Pair with sending to the wallet's own address so the
+/// wallet retains the ability to retire the deployment later.
+#[allow(clippy::too_many_arguments)]
+pub fn build_signed_payment_extras(
+    payment_key: &PaymentKey,
+    network: Network,
+    available_utxos: &[InputUtxo],
+    change_address_bech32: &str,
+    to_address_bech32: &str,
+    lovelace: u64,
+    assets_to_send: &[AssetSpec],
+    to_inline_datum_cbor: Option<&[u8]>,
+    to_reference_script: Option<ReferenceScriptSpec<'_>>,
+    params: &ProtocolParams,
+) -> Result<Vec<u8>, WalletError> {
     let private = payment_key_to_private(payment_key)?;
     let (built, _summary) = prepare_payment(
         network,
@@ -755,6 +832,7 @@ pub fn build_signed_payment_with_assets(
         lovelace,
         assets_to_send,
         to_inline_datum_cbor,
+        to_reference_script,
         params,
     )?;
     let signed = built
@@ -802,6 +880,37 @@ pub fn build_unsigned_payment_with_assets(
     to_inline_datum_cbor: Option<&[u8]>,
     params: &ProtocolParams,
 ) -> Result<UnsignedPayment, WalletError> {
+    build_unsigned_payment_extras(
+        network,
+        available_utxos,
+        change_address_bech32,
+        to_address_bech32,
+        lovelace,
+        assets_to_send,
+        to_inline_datum_cbor,
+        None,
+        params,
+    )
+}
+
+/// Build a Conway-era payment with the full output extras (ADA +
+/// native assets + optional inline datum + optional reference script)
+/// without signing. Returns unsigned CBOR + `PaymentSummary`. Caller
+/// signs + submits via the cold-sign path.
+///
+/// See [`build_signed_payment_extras`] for the signed variant.
+#[allow(clippy::too_many_arguments)]
+pub fn build_unsigned_payment_extras(
+    network: Network,
+    available_utxos: &[InputUtxo],
+    change_address_bech32: &str,
+    to_address_bech32: &str,
+    lovelace: u64,
+    assets_to_send: &[AssetSpec],
+    to_inline_datum_cbor: Option<&[u8]>,
+    to_reference_script: Option<ReferenceScriptSpec<'_>>,
+    params: &ProtocolParams,
+) -> Result<UnsignedPayment, WalletError> {
     let (built, summary) = prepare_payment(
         network,
         available_utxos,
@@ -810,6 +919,7 @@ pub fn build_unsigned_payment_with_assets(
         lovelace,
         assets_to_send,
         to_inline_datum_cbor,
+        to_reference_script,
         params,
     )?;
     Ok(UnsignedPayment {
@@ -1136,7 +1246,11 @@ mod tests {
         )
         .expect("multi-asset payment builds + signs");
         // Multi-asset tx is meaningfully larger than ADA-only.
-        assert!(cbor.len() > 200, "cbor unexpectedly short: {} bytes", cbor.len());
+        assert!(
+            cbor.len() > 200,
+            "cbor unexpectedly short: {} bytes",
+            cbor.len()
+        );
     }
 
     #[test]
