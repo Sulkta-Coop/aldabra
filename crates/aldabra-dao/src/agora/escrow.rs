@@ -264,6 +264,29 @@ impl EscrowDatum {
         acc
     }
 
+    /// Decode an EscrowDatum from a hex-encoded CBOR string. The
+    /// caller's source is typically the inline_datum field returned by
+    /// `chain_address_info` / Koios. Whitespace is stripped before
+    /// parsing.
+    ///
+    /// Surfaced so MCP layers can stay free of pallas-codec /
+    /// pallas-primitives direct deps — they pass hex through, this
+    /// crate owns the decoding.
+    pub fn from_cbor_hex(hex_str: &str) -> DaoResult<Self> {
+        use pallas_codec::minicbor;
+        use pallas_primitives::PlutusData;
+        let cleaned: String = hex_str.chars().filter(|c| !c.is_whitespace()).collect();
+        let bytes = hex::decode(&cleaned).map_err(|e| {
+            DaoError::Datum(format!("EscrowDatum::from_cbor_hex hex decode: {e}"))
+        })?;
+        let pd: PlutusData = minicbor::decode(&bytes).map_err(|e| {
+            DaoError::Datum(format!(
+                "EscrowDatum::from_cbor_hex parse as PlutusData: {e}"
+            ))
+        })?;
+        Self::from_plutus_data(&pd)
+    }
+
     /// Look up a deposit entry by contributor PKH.
     pub fn deposit_for(&self, pkh: &[u8; PKH_LEN]) -> Option<&EscrowDeposit> {
         self.deposits.iter().find(|d| &d.contributor == pkh)
