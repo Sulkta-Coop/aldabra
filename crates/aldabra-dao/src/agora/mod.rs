@@ -43,6 +43,9 @@ pub mod authority_token;
 pub mod plutus_data;
 pub mod reference_scripts;
 
+#[cfg(feature = "escrow_wip")]
+pub mod escrow;
+
 pub use governor::{GovernorDatum, GovernorRedeemer};
 pub use proposal::{
     ProposalDatum, ProposalRedeemer, ProposalStatus, ProposalThresholds, ProposalTimingConfig,
