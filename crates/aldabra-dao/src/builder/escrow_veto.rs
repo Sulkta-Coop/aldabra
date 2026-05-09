@@ -99,9 +99,11 @@ pub struct UnsignedEscrowVeto {
     pub summary: String,
 }
 
-/// Construct the enterprise (null-stake) address for a contributor PKH.
-/// Mirrors the validator's `pkh_to_base_address`.
-fn enterprise_address_for(pkh: [u8; PKH_LEN], network: DaoNetwork) -> DaoResult<Address> {
+/// Construct the enterprise (null-stake) address for a PKH. Mirrors
+/// the validator's `pkh_to_base_address`. Shared by sibling builders
+/// (`escrow_settle`, `escrow_refund_timeout`) that need to pay an
+/// enterprise address.
+pub(super) fn enterprise_address_for(pkh: [u8; PKH_LEN], network: DaoNetwork) -> DaoResult<Address> {
     let pallas_net = match network {
         DaoNetwork::Mainnet => PallasNetwork::Mainnet,
         DaoNetwork::Preprod | DaoNetwork::Preview => PallasNetwork::Testnet,

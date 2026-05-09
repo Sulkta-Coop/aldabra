@@ -31,4 +31,6 @@ pub mod escrow_deposit;
 #[cfg(feature = "escrow_wip")]
 pub mod escrow_open;
 #[cfg(feature = "escrow_wip")]
+pub mod escrow_settle;
+#[cfg(feature = "escrow_wip")]
 pub mod escrow_veto;
