@@ -3274,6 +3274,7 @@ impl WalletService {
             change_address: self.inner.address.clone(),
             wallet_utxos,
             tip_slot,
+            validity_upper_slot,
             validity_upper_ms,
             stake_validator_ref,
             proposal_validator_ref,
