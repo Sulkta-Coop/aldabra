@@ -45,14 +45,19 @@ COPY crates ./crates
 # trick above leaves stale build artifacts otherwise.
 RUN find crates -name '*.rs' -exec touch {} +
 
-# Fetch the pallas patch dep via HTTP+PAT at build time. Source URLs
-# stay SSH (Cargo.toml + Cargo.lock) — the rewrite is git-CLI-level
-# only, so no credential gets baked into the lock file or the image.
+# Build-time URL rewrite: route the public github/gitlab pallas URLs
+# (which is what Cargo.toml declares — source-of-truth, portable to
+# external clones) back to the LAN gitea over HTTP+PAT. This is purely
+# a fetch-time short-circuit: no LAN URL or credential is baked into
+# Cargo.lock or the image. The lock file's locked SHA stays identical
+# whether fetched via github, gitlab, or local gitea.
+#
 # Pass `--secret id=git_credentials,src=<file>` where <file> is one
-# line: http://USER:PAT@192.168.0.5:3001
+# line: http://USER:PAT@gitea.sulkta.lan:3001
 RUN --mount=type=secret,id=git_credentials,target=/root/.git-credentials,mode=0400,required=true \
     git config --global credential.helper store && \
-    git config --global url."http://192.168.0.5:3001/".insteadOf "ssh://git@192.168.0.5:23/" && \
+    git config --global url."http://gitea.sulkta.lan:3001/Sulkta-Coop/".insteadOf "https://github.com/Sulkta-Coop/" && \
+    git config --global url."http://gitea.sulkta.lan:3001/Sulkta-Coop/".insteadOf "https://gitlab.com/sulkta/" && \
     cargo build --release --bin aldabra && \
     strip target/release/aldabra
 

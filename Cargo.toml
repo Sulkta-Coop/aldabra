@@ -27,7 +27,7 @@ members = [
 version = "0.0.1"
 edition = "2021"
 license-file = "LICENSE"
-repository = "http://192.168.0.5:3001/Sulkta-Coop/aldabra"
+repository = "https://github.com/Sulkta-Coop/aldabra"
 authors = ["Cobb <cobb@sulkta.com>", "Kayos <kayos@sulkta.com>"]
 
 [workspace.dependencies]
@@ -95,16 +95,22 @@ toml = "0.9"
 # rpassword is the standard "tty echo off" prompt crate.
 rpassword = "7"
 
-# Vendored fork of txpipe/pallas with auxiliary_data support added to
-# pallas-txbuilder (upstream had TODO markers we filled in). Patches
-# all pallas-* crates so the version graph resolves consistently
-# against the same commit. PR upstream pending; switch back to
-# crates.io once merged.
+# Vendored fork of txpipe/pallas with auxiliary_data + voting_procedures
+# support added to pallas-txbuilder (upstream had TODO markers we filled
+# in). Patches all pallas-* crates so the version graph resolves
+# consistently against the same commit. PR upstream pending; switch back
+# to crates.io once merged.
+#
+# Source URLs point at the public github mirror so external clones build
+# out of the box. Sulkta-internal builds short-circuit to the LAN gitea
+# via a `git config url.*.insteadOf` rewrite — no network egress, same
+# locked SHA. See `docs/internal-build-rewrites.md` for the one-line
+# config that wires that up on Lucy + crafting-table + dev hosts.
 [patch.crates-io]
-pallas-codec      = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-crypto     = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-primitives = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-traverse   = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-addresses  = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-wallet     = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
-pallas-txbuilder  = { git = "ssh://git@192.168.0.5:23/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-codec      = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-crypto     = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-primitives = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-traverse   = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-addresses  = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-wallet     = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
+pallas-txbuilder  = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
