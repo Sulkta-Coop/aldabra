@@ -40,11 +40,9 @@ pub mod stake;
 pub mod treasury;
 
 pub mod authority_token;
+pub mod escrow;
 pub mod plutus_data;
 pub mod reference_scripts;
-
-#[cfg(feature = "escrow_wip")]
-pub mod escrow;
 
 pub use governor::{GovernorDatum, GovernorRedeemer};
 pub use proposal::{

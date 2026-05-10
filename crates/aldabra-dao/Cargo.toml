@@ -71,13 +71,6 @@ thiserror = { workspace = true }
 # Logging.
 tracing = { workspace = true }
 
-[features]
-default = []
-# WIP / unaudited two-party escrow validator + builders + types. Compiled
-# out of default builds until external audit lands. Enable with
-# --features escrow_wip from the workspace root.
-escrow_wip = []
-
 [dev-dependencies]
 # DaoStore tests use a temp dir as the data root.
 tempfile = "3"

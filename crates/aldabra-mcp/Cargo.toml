@@ -20,18 +20,7 @@ path = "src/main.rs"
 [dependencies]
 aldabra-core = { path = "../aldabra-core" }
 aldabra-chain = { path = "../aldabra-chain" }
-# Always pulls aldabra-dao/escrow_wip so the MCP binary can expose
-# the escrow_* tool surface unconditionally. The "WIP — UNAUDITED:"
-# prefix in every tool's description is the runtime gate; the dao
-# crate's escrow_wip feature stays gated for downstream Rust consumers
-# that want to opt out at the source level.
-#
-# Rationale: rmcp 0.1.5's #[tool(tool_box)] macro doesn't compose with
-# #[cfg] on individual methods (it scans the impl AST and references
-# every #[tool]-tagged method's generated wrapper, regardless of cfg
-# eligibility). Force-pulling the feature at the dep level avoids the
-# macro/cfg conflict.
-aldabra-dao = { path = "../aldabra-dao", features = ["escrow_wip"] }
+aldabra-dao = { path = "../aldabra-dao" }
 
 # Used directly in tools.rs to decode the wallet's bech32 address into a
 # payment-credential hash (so `dao_my_stake` can match against StakeDatum.owner).

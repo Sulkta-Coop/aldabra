@@ -1,6 +1,6 @@
 //! Build an unsigned `escrow_agree_unsigned` transaction.
 //!
-//! ⚠️  WIP / UNAUDITED. Feature-gated behind `escrow_wip`.
+//! ⚠️  Not third-party audited — preprod-only. See `audits/2026-05-09-escrow-internal-audit.md`.
 //!
 //! ## What this tx does
 //!

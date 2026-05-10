@@ -17,22 +17,15 @@
 //! | def.  | `stake_create`        | Lock TRP at stakes script (deferred — both |
 //! |       |                       | live wallets already have stakes) |
 
+pub mod escrow_agree;
+pub mod escrow_deposit;
+pub mod escrow_open;
+pub mod escrow_refund_timeout;
+pub mod escrow_settle;
+pub mod escrow_veto;
 pub mod proposal_advance;
 pub mod proposal_cosign;
 pub mod proposal_create;
 pub mod proposal_retract_votes;
 pub mod proposal_vote;
 pub mod stake_destroy;
-
-#[cfg(feature = "escrow_wip")]
-pub mod escrow_agree;
-#[cfg(feature = "escrow_wip")]
-pub mod escrow_deposit;
-#[cfg(feature = "escrow_wip")]
-pub mod escrow_open;
-#[cfg(feature = "escrow_wip")]
-pub mod escrow_refund_timeout;
-#[cfg(feature = "escrow_wip")]
-pub mod escrow_settle;
-#[cfg(feature = "escrow_wip")]
-pub mod escrow_veto;

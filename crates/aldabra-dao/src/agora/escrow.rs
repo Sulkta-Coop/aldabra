@@ -1,6 +1,6 @@
 //! Escrow datum + redeemer encoding.
 //!
-//! ⚠️  WIP / UNAUDITED. Feature-gated behind `escrow_wip`. Preprod-only.
+//! ⚠️  Not third-party audited — preprod-only. See `audits/2026-05-09-escrow-internal-audit.md`.
 //!
 //! Mirrors the on-chain validator at `aiken-escrow/escrow/validators/escrow.ak`.
 //! See `audits/2026-05-09-escrow-spec.md` for the full state machine.
