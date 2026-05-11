@@ -1,9 +1,8 @@
 # Escrow internal audit — 2026-05-09
 
-Subagent-driven correctness/security audit of the `escrow_wip` surface
-on `kayos/escrow-wip-v1` before preprod deployment. Two HIGH findings
-on the validator, several MED on the off-chain builders + MCP layer,
-LOW polish items.
+Subagent-driven correctness/security audit of the escrow surface
+before preprod deployment. Two HIGH findings on the validator,
+several MED on the off-chain builders + MCP layer, LOW polish items.
 
 This is **internal review only** — third-party audit still required
 before any mainnet deployment. Findings here are best-effort by an
@@ -176,7 +175,7 @@ side-steps them.
 ## Tests after fixes
 
 - 36 escrow builder tests pass (added `rejects_no_initial_contributor`).
-- 132 dao tests pass under `--features escrow_wip`.
+- 132 dao tests pass.
 - aldabra-mcp release build clean.
 
 ## Audit lineage

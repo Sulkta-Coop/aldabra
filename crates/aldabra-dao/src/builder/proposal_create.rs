@@ -596,8 +596,8 @@ pub fn build_unsigned_proposal_create(
     // knows to require + emit the corresponding witness.
     // Range width must be ≤ governor.create_proposal_time_range_max_width
     // (in ms; slot length on every Shelley+ network is 1 second). For
-    // Sulkta-shape governors with 30min windows, the legacy 1799-slot
-    // const fits. For tiny test DAOs (preprod_test: 30s) it must shrink
+    // typical 30min governor windows the legacy 1799-slot const fits.
+    // For governors configured with tighter test windows it must shrink
     // to the per-DAO budget. Subtract 1 slot for safety against round-up.
     let max_width_slots = ((args.governor.datum.create_proposal_time_range_max_width / 1_000)
         as u64)

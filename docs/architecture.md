@@ -19,9 +19,9 @@ auditable in isolation.
   loading, MCP transport, tool registration, error mapping. The
   thinnest layer.
 
-This is the same pattern PetalParse + Cauldron use with their
-`<service>-core` / `<service>-web` split. Consistent across Sulkta
-codebases.
+The split is a deliberate auditability + replaceability boundary —
+each crate has a single responsibility and the security-sensitive
+one has no I/O dependencies.
 
 ## Threat model
 

@@ -59,10 +59,9 @@ bip39 = { version = "2", features = ["rand"] }
 ed25519-bip32 = "0.4"
 cryptoxide = "0.4"
 
-# At-rest encryption for the mnemonic + derived keys on disk. age is
-# what the cauldron Fernet pattern would have been if we'd had it back
-# then — modern, audited, FOSS, and the secret never has to round-trip
-# through a daemon password prompt.
+# At-rest encryption for the mnemonic + derived keys on disk. Modern,
+# audited, FOSS, and the secret never has to round-trip through a
+# daemon password prompt.
 age = "0.10"
 
 # Memory hygiene — wipe key material from RAM when keys go out of scope.
