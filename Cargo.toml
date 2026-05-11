@@ -100,12 +100,6 @@ rpassword = "7"
 # in). Patches all pallas-* crates so the version graph resolves
 # consistently against the same commit. PR upstream pending; switch back
 # to crates.io once merged.
-#
-# Source URLs point at the public github mirror so external clones build
-# out of the box. Sulkta-internal builds short-circuit to the LAN gitea
-# via a `git config url.*.insteadOf` rewrite — no network egress, same
-# locked SHA. See `docs/internal-build-rewrites.md` for the one-line
-# config that wires that up on Lucy + crafting-table + dev hosts.
 [patch.crates-io]
 pallas-codec      = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }
 pallas-crypto     = { git = "https://github.com/Sulkta-Coop/pallas.git", branch = "feat-aux-data" }

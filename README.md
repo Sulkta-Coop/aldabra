@@ -15,10 +15,6 @@ which is a centralized API we deliberately don't depend on. We want a
 wallet that talks directly to Koios + Ogmios endpoints — public, self-
 hosted, or whatever the operator points it at.
 
-Also: it's the first Sulkta Rust project — useful as a workout for
-crafting-table's Rust toolchain (per `Sulkta-Coop/lucy-infra`
-`spec-crafting-table.md`).
-
 ## Architecture
 
 Three crates in a Cargo workspace:
@@ -66,11 +62,8 @@ Phase 4:
 ## Build
 
 ```bash
-# Local (requires rustc 1.75+)
+# Requires rustc 1.75+
 cargo build --release
-
-# Through crafting-table (preferred — validates the toolchain there)
-crafting-table build aldabra
 ```
 
 ## Run

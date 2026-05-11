@@ -5,10 +5,9 @@
 #   1. builder — rust toolchain, cargo build --release
 #   2. runtime — debian:bookworm-slim, just the binary + ca-certs.
 #
-# Built nightly on Lucy (see lucy-infra/scripts/nightly-builds.sh) and
-# published as `lucy-registry:5000/aldabra/mcp:{SHA,latest}`. Pulled
-# anywhere we want the MCP server available — usually as a sidecar
-# spawned by an MCP client (Claude Code, OpenClaw).
+# Produces an `aldabra/mcp` image with the MCP-server binary baked in.
+# Pulled anywhere the MCP server is needed — usually as a sidecar
+# spawned by an MCP client (Claude Code, etc).
 #
 # Required env at runtime:
 #   ALDABRA_DATA           directory containing mnemonic.age (must
