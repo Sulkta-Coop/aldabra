@@ -12,8 +12,10 @@
 //! ## Backends
 //!
 //! - [`koios::KoiosClient`] — Koios REST client (POST `/address_utxos`,
-//!   `/address_info`). Sulkta runs its own Koios on Rackham; the
-//!   public `https://api.koios.rest/api/v1` works as a fallback.
+//!   `/address_info`). Points at any Koios endpoint —
+//!   `https://api.koios.rest/api/v1` for the public mainnet instance,
+//!   the preprod/preview equivalents for testnets, or a self-hosted
+//!   Koios at any URL.
 //! - Ogmios (TODO) — websocket client.
 
 use serde::{Deserialize, Serialize};

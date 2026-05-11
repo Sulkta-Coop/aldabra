@@ -1,8 +1,8 @@
 # aldabra-chain — pluggable backends for chain queries.
 #
 # A `ChainBackend` trait abstracts over Koios (HTTPS), Ogmios (WS/HTTP),
-# or any future option. Phase 1 ships with a Koios implementation since
-# Sulkta already runs Koios endpoints.
+# or any future option. Phase 1 ships with a Koios implementation
+# pointing at the public `api.koios.rest` instance by default.
 #
 # Submission paths land in phase 2. Read-only queries first.
 

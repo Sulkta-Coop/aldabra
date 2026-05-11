@@ -15,8 +15,8 @@
 //! - preprod:  `https://preprod.koios.rest/api/v1`
 //! - preview:  `https://preview.koios.rest/api/v1`
 //!
-//! Sulkta-hosted Koios on Rackham (when it lands) drops in here too —
-//! it's the same API.
+//! A self-hosted Koios deployment drops in transparently — same API,
+//! whatever URL the operator points at.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

@@ -11,9 +11,9 @@ for LLM-first usage (send, receive, mint, Plutus interaction).
 The existing Cardano MCP servers are either read-only doc gateways
 ([Jimmyh-world/Cardano_MCP](https://github.com/Jimmyh-world/Cardano_MCP))
 or built on Blockfrost ([web3-mcp](https://github.com/strangelove-ventures/web3-mcp))
-which is a centralized API we deliberately don't depend on. Sulkta
-runs its own Koios + Ogmios endpoints on Rackham; we want a wallet
-that talks directly to those.
+which is a centralized API we deliberately don't depend on. We want a
+wallet that talks directly to Koios + Ogmios endpoints — public, self-
+hosted, or whatever the operator points it at.
 
 Also: it's the first Sulkta Rust project — useful as a workout for
 crafting-table's Rust toolchain (per `Sulkta-Coop/lucy-infra`
