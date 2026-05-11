@@ -148,12 +148,11 @@ pub fn build_signed_plutus_spend(
 
     // AUDIT4-2 fix: pick the SMALLEST ADA-only UTXO that still
     // qualifies for collateral (≥ 5 ADA), so the LARGEST stays
-    // available for funding the spend. Previously we did the
-    // inverse — collateral got the biggest utxo, funding got
-    // whatever scrap was next, and a typical wallet (one big
-    // change utxo + a tiny self-send leftover) couldn't cover
-    // payout + fee + min_utxo even with billions of lovelace
-    // sitting in the change. Surfaced 2026-05-04 audit-4 phase F2.
+    // available for funding the spend. The inverse approach (give
+    // collateral the biggest utxo) breaks the common case where a
+    // wallet has one large change utxo + a small self-send leftover,
+    // since funding ends up with the scrap and can't cover payout +
+    // fee + min_utxo.
     //
     // Collateral is NEVER consumed on the happy path — it's only
     // seized if the script fails — so its size beyond the 5-ADA
@@ -544,10 +543,9 @@ mod tests {
 
     /// AUDIT4-2 regression. A wallet with one tiny qualifying UTXO
     /// alongside one huge UTXO must pick the tiny one for collateral
-    /// and the huge one for funding (not the inverse). Pre-fix, the
-    /// huge UTXO became collateral and funding fell back to the
-    /// tiny 5-ADA scrap, too small to cover payout, script-exec
-    /// fee, and change min_utxo. Surfaced 2026-05-04 audit-4 phase F2.
+    /// and the huge one for funding (not the inverse). The inverse
+    /// fails in the common wallet shape where funding then can't
+    /// cover payout + script-exec fee + change min_utxo.
     #[test]
     fn picks_smallest_qualifying_collateral_largest_funding() {
         let payment = payment_from_canonical();

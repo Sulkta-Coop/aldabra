@@ -1,6 +1,6 @@
 //! Build an unsigned `escrow_agree_unsigned` transaction.
 //!
-//! ⚠️  Not third-party audited — preprod-only. See `audits/2026-05-09-escrow-internal-audit.md`.
+//! ⚠️  Not third-party audited — use-at-own-risk for high-value flows. See `audits/2026-05-09-escrow-internal-audit.md`.
 //!
 //! ## What this tx does
 //!

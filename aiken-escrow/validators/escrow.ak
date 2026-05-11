@@ -1,13 +1,12 @@
-// ⚠️  WIP — UNAUDITED. EXPERIMENTAL. DO NOT USE WITH MAINNET FUNDS.
+// ⚠️  UNAUDITED. EXPERIMENTAL. Use-at-own-risk for high-value flows.
 //
 // Aldabra escrow validator — v1 (Plutus V3 / Aiken v1.1.x)
 //
-// Status: feature-flagged behind `--features escrow_wip` in the off-chain
-// crates. Tested only on preprod_test2 by Sulkta-Coop. No third-party audit
-// has been performed. Do NOT deploy to mainnet, do NOT route real value
-// through this script until external review is complete.
+// No third-party audit has been performed. Internal review only —
+// see audits/2026-05-09-escrow-internal-audit.md for findings.
 //
-// Two-party agreement-with-veto escrow. Spec: audits/2026-05-09-escrow-spec.md
+// Two-party agreement-with-veto escrow. See aiken-escrow/README.md
+// for the state-machine summary.
 //
 // State machine:
 //   Open ─(both sign Agree)─▶ Agreed{at} ─(lock elapsed, no veto)─▶ Settle (→ recipient)
@@ -431,7 +430,7 @@ validator escrow {
 // ----- tests -----
 
 test minimal_smoke() {
-  // Smoke test: type-checks. Real e2e tests run on preprod_test2 from
-  // aldabra-escrow's MCP integration tests.
+  // Smoke test: type-checks. End-to-end behavior is exercised by the
+  // off-chain builder integration tests in `crates/aldabra-dao`.
   True
 }

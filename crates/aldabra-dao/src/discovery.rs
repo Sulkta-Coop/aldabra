@@ -1,8 +1,12 @@
-//! Auto-discover Agora script hashes + reference UTxO refs from on-chain state.
+//! Auto-discover Agora script hashes + reference UTxO refs from
+//! on-chain state.
 //!
-//! Closes the "user has to research and hand-populate ScriptRefs" gap by
-//! running the same Koios queries the human audit at
-//! `memory/audit-sulkta-agora-2026-05-05.md` performed.
+//! Closes the "user has to research and hand-populate ScriptRefs"
+//! gap by running the Koios queries that would otherwise be done by
+//! hand: enumerate UTxOs at the deployer / stakes address, match
+//! `reference_script.hash` entries against the script hashes
+//! extracted from the configured governor + stakes + treasury
+//! addresses.
 //!
 //! ## What we discover from the existing config
 //!
@@ -195,11 +199,12 @@ pub async fn discover_scripts(
     //
     // A stake UTxO carries (gov_token, qty) + (stake_st_token, 1).
     //
-    // **AUDIT-H6 fix 2026-05-05:** Previous logic was "first non-gov-token
-    // asset on a stake UTxO" — would silently pick a wrong asset if anyone
-    // ever sent a junk NFT to a stake UTxO (Cardano allows this). Tighten:
-    // the StakeST minting policy mints with `asset_name = stake validator's
-    // script hash` per `Stake/Scripts.hs:188-190` (`pscriptHashToTokenName`).
+    // Tight match: the StakeST minting policy mints with
+    // `asset_name = stake validator's script hash` per
+    // `Stake/Scripts.hs:188-190` (`pscriptHashToTokenName`).
+    // A naive "first non-gov-token asset" match would silently pick
+    // a wrong asset if anyone sent a junk NFT to a stake UTxO
+    // (Cardano allows this).
     // Match on that explicitly.
     match client.address_info(&cfg.stakes_addr).await {
         Ok(infos) => {
@@ -397,10 +402,10 @@ mod tests {
         }
     }
 
-    fn sulkta_cfg() -> DaoConfig {
+    fn test_dao_cfg() -> DaoConfig {
         use crate::config::ScriptRefs;
         DaoConfig {
-            name: "sulkta".into(),
+            name: "test-dao".into(),
             description: None,
             governor_addr: "addr1w8v73wfrru7smn738k6c5xafqvl2tgsvct7dtztc4jwlf4c35jnmy".into(),
             stakes_addr: "addr1w8msu7psehjlcu5glzjgjtq53m4mk75c9d2p8hfjwyknmfqskkah8".into(),
@@ -421,7 +426,7 @@ mod tests {
 
     #[tokio::test]
     async fn discovers_stake_st_from_existing_stake() {
-        let cfg = sulkta_cfg();
+        let cfg = test_dao_cfg();
         let mut responses = std::collections::HashMap::new();
         // A fake stake UTxO at stakes_addr carrying gov-token + StakeST.
         // StakeST asset_name == Sulkta stake validator hash (per H-6 fix).
@@ -472,7 +477,7 @@ mod tests {
 
     #[tokio::test]
     async fn finds_validator_refs_at_deployer() {
-        let cfg = sulkta_cfg();
+        let cfg = test_dao_cfg();
         let governor_hash = "d9e8b9231f3d0dcfd13db58a1ba9033ea5a20cc2fcd58978ac9df4d7";
         let stake_hash = "f70e7830cde5fc7288f8a4892c148eebbb7a982b5413dd32712d3da4";
 
@@ -545,7 +550,7 @@ mod tests {
 
     #[test]
     fn apply_discovery_merges_into_config() {
-        let mut cfg = sulkta_cfg();
+        let mut cfg = test_dao_cfg();
         let report = DiscoveryReport {
             governor_validator_ref: Some("aa#1".into()),
             stake_validator_ref: Some("bb#2".into()),
@@ -562,7 +567,7 @@ mod tests {
 
     #[test]
     fn apply_discovery_doesnt_overwrite_existing() {
-        let mut cfg = sulkta_cfg();
+        let mut cfg = test_dao_cfg();
         cfg.stake_st_policy = Some("preexisting".into());
         let report = DiscoveryReport {
             stake_st_policy: Some("would_overwrite".into()),
@@ -572,12 +577,12 @@ mod tests {
         assert_eq!(cfg.stake_st_policy.as_deref(), Some("preexisting"));
     }
 
-    /// Regression for AUDIT-H6: a stake UTxO with a junk third-party token
-    /// must NOT pollute StakeST detection. The StakeST is only detected
-    /// when its `asset_name == stakes_validator_script_hash`.
+    /// Regression: a stake UTxO with a junk third-party token must NOT
+    /// pollute StakeST detection. The StakeST is only detected when its
+    /// `asset_name == stakes_validator_script_hash`.
     #[tokio::test]
-    async fn h6_junk_token_does_not_pollute_stake_st_detection() {
-        let cfg = sulkta_cfg();
+    async fn junk_token_does_not_pollute_stake_st_detection() {
+        let cfg = test_dao_cfg();
         let mut responses = std::collections::HashMap::new();
         responses.insert(
             cfg.stakes_addr.clone(),

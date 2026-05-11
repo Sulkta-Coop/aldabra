@@ -38,9 +38,9 @@ use crate::{Network, PaymentKey, ProtocolParams, StakeKey, WalletError};
 /// Conway DRep registration deposit. Mainnet protocol parameter
 /// `drep_deposit` is currently 500 ADA. **Use `params.drep_deposit_lovelace`
 /// instead of this constant** — it's kept here for backward-compat callers
-/// only. AUDIT-2026-05-06 M-2: hardcoding the deposit means a protocol
-/// change (or an old DRep registered at a different deposit) will silently
-/// fail ledger validation. Always pull from current chain params.
+/// only. Hardcoding the deposit means a protocol change (or an old DRep
+/// registered at a different deposit) will silently fail ledger validation.
+/// Always pull from current chain params.
 pub const DREP_REGISTRATION_DEPOSIT_LOVELACE: u64 = 500_000_000;
 
 /// Two witnesses (payment + stake) — same overhead as

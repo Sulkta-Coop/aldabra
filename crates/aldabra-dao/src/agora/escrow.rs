@@ -1,9 +1,10 @@
 //! Escrow datum + redeemer encoding.
 //!
-//! ⚠️  Not third-party audited — preprod-only. See `audits/2026-05-09-escrow-internal-audit.md`.
+//! ⚠️  Not third-party audited — use-at-own-risk for high-value flows.
+//! See `audits/2026-05-09-escrow-internal-audit.md` for findings.
 //!
-//! Mirrors the on-chain validator at `aiken-escrow/escrow/validators/escrow.ak`.
-//! See `audits/2026-05-09-escrow-spec.md` for the full state machine.
+//! Mirrors the on-chain validator at `aiken-escrow/validators/escrow.ak`.
+//! See `aiken-escrow/README.md` for the state machine.
 //!
 //! ## Datum shape
 //!

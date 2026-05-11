@@ -1,9 +1,8 @@
-// Conway-era Plutus V3 cost model, 297 params. Snapshot from preprod
-// epoch 286 (2026-05) but **identical to mainnet epoch 629** —
-// confirmed 2026-05-04 by parallel Koios `epoch_params` fetch from
-// `api.koios.rest` and `preprod.koios.rest`. Cost models are
-// protocol-version parameters, not network parameters; they only
-// diverge if a network does an experimental hard fork off-cycle.
+// Conway-era Plutus V3 cost model, 297 params. Snapshot — verified
+// identical between preprod and mainnet via parallel Koios
+// `epoch_params` fetches. Cost models are protocol-version
+// parameters, not network parameters; they only diverge if a network
+// does an experimental hard fork off-cycle.
 //
 // Used by both preprod and mainnet Plutus paths today. Re-snapshot
 // from mainnet Koios after any major hard fork. If preprod and

@@ -8,7 +8,7 @@
 //! - The locked governance tokens (in the value).
 //! - A `StakeDatum` (inline datum) carrying owner / delegation / vote-locks.
 //! - A "stake state thread" token from the Agora stake-policy minting policy
-//!   (proves the UTxO is a real stake, not someone sending TRP to the
+//!   (proves the UTxO is a real stake, not someone sending gov-tokens to the
 //!   address by accident).
 //!
 //! This module is the type port + encode/decode only. Tx assembly lives
@@ -178,7 +178,7 @@ impl ProposalLock {
 /// - `Nothing` → `Constr 1 []`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StakeDatum {
-    /// Amount of governance token (TRP) locked. Voting weight.
+    /// Amount of governance token locked. Voting weight.
     pub staked_amount: i64,
     /// Stake owner; only this credential may move/destroy this stake.
     pub owner: Credential,
@@ -348,16 +348,11 @@ mod tests {
         assert_eq!(StakeDatum::from_plutus_data(&pd).unwrap(), s);
     }
 
-    /// Decode Kayos's actual on-chain stake from Sulkta's stakes_addr.
-    /// Anchors the StakeDatum type port to a real UTxO so a future
-    /// encoding refactor can't silently break decode of existing stakes.
-    ///
-    /// Source: Koios `address_info` for stakes addr
-    /// `addr1w8msu7psehjlcu5glzjgjtq53m4mk75c9d2p8hfjwyknmfqskkah8`,
-    /// utxo `d5b73a9d1e0fc4cedaf25b1172d379ad36bc39ec8516005cd70b12f9b5bdaa2f#0`.
-    /// Captured 2026-05-06.
+    /// Decode a real on-chain stake datum. Anchors the StakeDatum
+    /// type port to a real UTxO so a future encoding refactor can't
+    /// silently break decode of existing stakes.
     #[test]
-    fn decodes_sulkta_live_kayos_stake() {
+    fn decodes_live_stake_datum() {
         use pallas_primitives::PlutusData;
         let cbor_hex =
             "9f1832d8799f581c84d08bace7a5f23591d80e91dccd43fa3ea55a8d974f208842b6f2f3ffd87a8080ff";
@@ -387,7 +382,7 @@ mod tests {
     }
 
     /// Same shape as `decodes_sulkta_live_kayos_stake` but for Cobb's
-    /// stake (250 Terrapin). Two-witness regression — catches drift
+    /// stake (250 gov-token). Two-witness regression — catches drift
     /// even if the Kayos test happens to flatten over a bug.
     #[test]
     fn decodes_sulkta_live_cobb_stake() {

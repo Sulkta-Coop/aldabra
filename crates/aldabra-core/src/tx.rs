@@ -383,19 +383,18 @@ fn output_with_assets(
             .add_asset(policy, name, *qty)
             .map_err(|e| WalletError::Derivation(format!("output add_asset: {e}")))?;
     }
-    // AUDIT4-3 fix: optional inline datum for locking funds at a script
-    // address. Without this, sending to a script address creates an
-    // un-spendable utxo (Babbage/Conway require script-locked outputs
-    // to carry a datum). Caller passes the PlutusData CBOR of whatever
-    // shape the validator expects.
+    // Optional inline datum for locking funds at a script address.
+    // Without this, sending to a script address creates an un-spendable
+    // utxo (Babbage/Conway require script-locked outputs to carry a
+    // datum). Caller passes the PlutusData CBOR of whatever shape the
+    // validator expects.
     if let Some(datum) = inline_datum_cbor {
         out = out.set_inline_datum(datum.to_vec());
     }
-    // 2026-05-07: optional reference-script attached to the output.
-    // This is the on-chain equivalent of `cardano-cli ... --tx-out
-    // --tx-out-reference-script-file ...`. Once deployed, downstream
-    // txs can witness the script via `read_only_input` instead of
-    // inline-witnessing the full CBOR. Required for any DAO/dApp that
+    // Optional reference-script attached to the output — equivalent of
+    // `cardano-cli ... --tx-out-reference-script-file ...`. Once deployed,
+    // downstream txs can witness the script via `read_only_input` instead
+    // of inline-witnessing the full CBOR. Useful for any DAO/dApp that
     // wants to keep witness sizes manageable when validators are large.
     if let Some(rs) = reference_script {
         out = out.set_inline_script(rs.kind, rs.cbor.to_vec());
@@ -554,18 +553,13 @@ fn prepare_payment(
     // Mint paths typically have more lovelace headroom and won't
     // hit the pass1 floor; if a mint does run tight, the downstream
     // "insufficient funds for fee" error is informative.
-    // Was 500_000 — surfaced 2026-05-05 zeroing out the mainnet
-    // test wallet (1.8 ADA out of 2 ADA refused upstream).
     let fee_pass1: u64 = 200_000;
-    // AUDIT5-1: ada-only sends fold sub-min change into fee on the
-    // happy path (see line ~552 below — the `Some(c)` ADA-only arm),
-    // so the selector shouldn't insist on having `min_utxo_lovelace`
-    // worth of room for change. Pass 0 when there are no asset
-    // leftovers; assets-bearing sends still need real change to
-    // route the leftover policy IDs, so keep min_utxo_lovelace there.
-    // Surfaced 2026-05-05 trying to zero out the mainnet test wallet:
-    // 2 ADA balance, 1.8 ADA send refused as "need 3.3M, have 2M"
-    // even though the chain math was fine.
+    // ada-only sends fold sub-min change into fee on the happy path
+    // (the `Some(c)` ADA-only arm below), so the selector shouldn't
+    // insist on having `min_utxo_lovelace` worth of room for change.
+    // Pass 0 when there are no asset leftovers; assets-bearing sends
+    // still need real change to route the leftover policy IDs, so
+    // keep min_utxo_lovelace there.
     let min_change_required = if target_assets.is_empty() {
         0
     } else {
@@ -1286,11 +1280,10 @@ mod tests {
         assert_eq!(result.summary.change_assets[0].policy_id_hex, policy);
     }
 
-    /// AUDIT4-3 regression: a wallet_send with `to_inline_datum_cbor`
-    /// produces an output carrying that datum. Without this we'd lock
-    /// funds at script addresses with no datum, which Babbage/Conway
-    /// rejects on spend. Surfaced 2026-05-04 audit-4 phase F2 against
-    /// the always-succeeds Aiken validator.
+    /// Regression: a wallet_send with `to_inline_datum_cbor` produces
+    /// an output carrying that datum. Without this we'd lock funds at
+    /// script addresses with no datum, which Babbage/Conway rejects on
+    /// spend.
     #[test]
     fn lock_with_inline_datum_attaches_datum_to_output() {
         use pallas_primitives::Fragment;
@@ -1326,13 +1319,10 @@ mod tests {
         }
     }
 
-    /// AUDIT5-1 regression: ada-only sends should be allowed to drain
-    /// a wallet down to "all of input - fee" without the selector
-    /// reserving min_utxo for a change output that ends up folded
-    /// into the fee anyway. Pre-fix this returned "need 3300000
-    /// (target+fee+min_change), have 2000000" even though the chain
-    /// math is fine. Caught 2026-05-05 zeroing out the mainnet test
-    /// wallet during Phase 5 real-funds testing.
+    /// Regression: ada-only sends should be allowed to drain a wallet
+    /// down to "all of input - fee" without the selector reserving
+    /// min_utxo for a change output that ends up folded into the fee
+    /// anyway.
     #[test]
     fn ada_only_send_can_drain_to_fee() {
         let payment = payment_from_canonical();

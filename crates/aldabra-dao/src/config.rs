@@ -55,7 +55,7 @@ pub enum DaoNetwork {
 }
 
 
-/// One named DAO. Captures every Sulkta-specific value as an
+/// One named DAO. Captures every per-DAO value as an
 /// instance field so the rest of the crate is config-driven.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaoConfig {
@@ -380,17 +380,17 @@ mod tests {
     fn register_makes_first_dao_active() {
         let dir = tempdir().unwrap();
         let store = DaoStore::new(dir.path());
-        store.register(&cfg("sulkta")).unwrap();
-        assert_eq!(store.get_active().unwrap().name(), "sulkta");
+        store.register(&cfg("test-dao")).unwrap();
+        assert_eq!(store.get_active().unwrap().name(), "test-dao");
     }
 
     #[test]
     fn second_register_does_not_change_active() {
         let dir = tempdir().unwrap();
         let store = DaoStore::new(dir.path());
-        store.register(&cfg("sulkta")).unwrap();
+        store.register(&cfg("test-dao")).unwrap();
         store.register(&cfg("bobs_dao")).unwrap();
-        assert_eq!(store.get_active().unwrap().name(), "sulkta");
+        assert_eq!(store.get_active().unwrap().name(), "test-dao");
     }
 
     #[test]
@@ -414,8 +414,8 @@ mod tests {
     fn remove_clears_active_if_was_active() {
         let dir = tempdir().unwrap();
         let store = DaoStore::new(dir.path());
-        store.register(&cfg("sulkta")).unwrap();
-        store.remove("sulkta").unwrap();
+        store.register(&cfg("test-dao")).unwrap();
+        store.remove("test-dao").unwrap();
         assert!(store.get_active().is_err());
     }
 
@@ -423,16 +423,16 @@ mod tests {
     fn resolve_falls_through_to_active() {
         let dir = tempdir().unwrap();
         let store = DaoStore::new(dir.path());
-        store.register(&cfg("sulkta")).unwrap();
+        store.register(&cfg("test-dao")).unwrap();
         let cfg = store.resolve(None).unwrap();
-        assert_eq!(cfg.name, "sulkta");
+        assert_eq!(cfg.name, "test-dao");
     }
 
     #[test]
     fn resolve_named_overrides_active() {
         let dir = tempdir().unwrap();
         let store = DaoStore::new(dir.path());
-        store.register(&cfg("sulkta")).unwrap();
+        store.register(&cfg("test-dao")).unwrap();
         store.register(&cfg("bobs_dao")).unwrap();
         let cfg = store.resolve(Some("bobs_dao")).unwrap();
         assert_eq!(cfg.name, "bobs_dao");
@@ -440,14 +440,14 @@ mod tests {
 
     #[test]
     fn validate_rejects_bad_name() {
-        let mut c = cfg("sulkta");
+        let mut c = cfg("test-dao");
         c.name = "Sulkta DAO".into(); // uppercase + space
         assert!(c.validate().is_err());
     }
 
     #[test]
     fn validate_rejects_short_policy() {
-        let mut c = cfg("sulkta");
+        let mut c = cfg("test-dao");
         c.gov_token_policy = "abc".into();
         assert!(c.validate().is_err());
     }

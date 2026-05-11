@@ -12,9 +12,9 @@
 //! | 4b    | `proposal_cosign`     | Add additional cosigner to a Draft proposal |
 //! | 3     | `proposal_vote`       | Spend stake (PermitVote) + proposal (Vote tag) |
 //! | 4c    | `proposal_advance`    | State-machine transition redeemer |
-//! | 4d    | `stake_destroy`       | Spend stake (Destroy), return TRP to wallet |
+//! | 4d    | `stake_destroy`       | Spend stake (Destroy), return gov-tokens to wallet |
 //! | 4e    | `treasury_execute`    | Burn GAT + spend treasury per effect datum |
-//! | def.  | `stake_create`        | Lock TRP at stakes script (deferred — both |
+//! | def.  | `stake_create`        | Lock gov-tokens at stakes script (deferred — both |
 //! |       |                       | live wallets already have stakes) |
 
 pub mod escrow_agree;

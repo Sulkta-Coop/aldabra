@@ -19,7 +19,7 @@
 //! - **Mint**: caller-supplied `(asset_name_hex, quantity)` list under
 //!   the supplied policy (Plutus V1/V2/V3).
 //! - **Recipient output**: address + lovelace + minted assets +
-//!   any caller-supplied extra assets to forward (e.g. tTRP gov tokens
+//!   any caller-supplied extra assets to forward (e.g. gov tokens
 //!   on a stake bootstrap) + optional inline datum.
 //! - **Change output**: leftover ADA + leftover input assets (other
 //!   than what was forwarded to the recipient).
@@ -29,7 +29,7 @@
 //! Agora's deployment pattern is the same shape for every "first-time
 //! mint of a single ST token under a Plutus policy" tx:
 //! - Governor bootstrap: mint 1 GST → governor_addr + GovernorDatum
-//! - Stake bootstrap: mint 1 StakeST → stakes_addr + tTRP + StakeDatum
+//! - Stake bootstrap: mint 1 StakeST → stakes_addr + gov-token + StakeDatum
 //! - Proposal create: mint 1 ProposalST → proposal_addr + ProposalDatum
 //!
 //! All three share the structure; the only differences are the
@@ -57,7 +57,7 @@ pub struct PlutusMintAsset {
 }
 
 /// Optional non-mint asset to attach to the recipient output.
-/// Used for e.g. "send tTRP alongside the freshly-minted StakeST"
+/// Used for e.g. "send gov-tokens alongside the freshly-minted StakeST"
 /// on a stake bootstrap. Sourced from wallet input UTxOs.
 #[derive(Debug, Clone)]
 pub struct ExtraDestAsset {
@@ -90,7 +90,7 @@ pub struct PlutusMintArgs<'a> {
     pub dest_lovelace: u64,
     /// Non-mint assets to include on the recipient output. Sourced
     /// from wallet inputs. Empty for governor bootstrap; non-empty
-    /// for stake bootstrap (tTRP forwarded into the stake).
+    /// for stake bootstrap (gov-tokens forwarded into the stake).
     pub dest_extra_assets: &'a [ExtraDestAsset],
     /// Optional inline datum on the recipient output. Required for
     /// any send to a Plutus script address.
@@ -101,9 +101,10 @@ pub struct PlutusMintArgs<'a> {
     /// for any `pauthorizedBy` / `txSignedBy` check inside a script.
     /// MCP layer always passes this wallet's payment-key pkh; pass
     /// extra entries for cosigners. Empty slice = scripts that don't
-    /// check signatories (e.g. Agora's GST policy).
-    /// Caught 2026-05-07 on Agora's stake-policy bootstrap on preprod
-    /// — script erred because owner pkh was absent from signatories.
+    /// check signatories (e.g. Agora's GST policy). Omitting a pkh
+    /// the script checks for will cause the script to error on
+    /// validation even though the corresponding VKey witness is
+    /// present.
     pub additional_signers: &'a [Hash<28>],
 }
 
@@ -595,11 +596,9 @@ fn prepare_plutus_mint(
             }
 
             // Plutus V1/V2/V3 each need their cost-model wired via
-            // language_view so pallas computes script_data_hash on the tx
-            // body. Without it, chain rejects with PPViewHashesDontMatch.
-            // Caught 2026-05-07 attempting Agora's V2 GST-policy bootstrap
-            // mint on preprod — earlier code only set language_view for
-            // V3 and every V2 mint hit the chain rejection.
+            // language_view so pallas computes script_data_hash on the
+            // tx body. Without it, chain rejects with
+            // PPViewHashesDontMatch.
             match args.policy_version {
                 PlutusVersion::V2 => {
                     staging = staging.language_view(
@@ -738,7 +737,7 @@ mod tests {
     }
 
     /// Sample preprod governor address (the one Plutarch linker
-    /// produced for our preprod tTRP DAO). Used as the dest.
+    /// produced for our preprod gov-token DAO). Used as the dest.
     const SAMPLE_GOVERNOR_ADDR: &str =
         "addr_test1wqlzsnytzs4qv0trmhvw5cuyxnxk0qjq68crn85jj4lhv7qn4wym4";
 

@@ -1,7 +1,7 @@
 //! Build a `dao_stake_destroy` transaction.
 //!
 //! Destroys a stake UTxO, burning its StakeST token and returning the
-//! locked governance tokens (TRP for Sulkta) + lovelace to the owner's
+//! locked governance tokens + lovelace to the owner's
 //! wallet.
 //!
 //! ## Tx shape

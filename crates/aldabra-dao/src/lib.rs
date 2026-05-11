@@ -21,9 +21,9 @@
 //! - Not a key store. Signing is delegated to `aldabra-core`.
 //! - Not an MCP server. The `dao_*` tools that wrap these primitives
 //!   live in `aldabra-mcp`.
-//! - Not Sulkta-specific. Every Sulkta value (TRP policy, governor
-//!   address, etc) comes from a [`config::DaoConfig`] loaded at
-//!   runtime, never compile-time.
+//! - Not specific to any single DAO. Every per-DAO value (governance
+//!   token policy, governor / stakes / treasury addresses, etc.) comes
+//!   from a [`config::DaoConfig`] loaded at runtime, never compile-time.
 
 pub mod agora;
 pub mod builder;

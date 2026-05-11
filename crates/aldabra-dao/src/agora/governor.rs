@@ -26,7 +26,7 @@ pub struct GovernorDatum {
 impl GovernorDatum {
     pub fn to_plutus_data(&self) -> DaoResult<PlutusData> {
         // ProductIsData → Array, NOT Constr 0.
-        // Verified against Sulkta's live governor UTxO 2026-05-05.
+        // Verified against live on-chain governor UTxOs.
         Ok(product(vec![
             self.proposal_thresholds.to_plutus_data()?,
             int(self.next_proposal_id as i128)?,
@@ -120,23 +120,18 @@ mod tests {
         }
     }
 
-    /// Decode Sulkta's live governor datum from on-chain CBOR bytes and assert
-    /// the resulting struct matches the README parameters.
-    ///
-    /// This is the end-to-end Phase 0 validation: our type port matches what
-    /// Plutarch actually emits.
-    ///
-    /// Source: Koios `address_info` for `addr1w8v73wfrru7smn738k6c5xafqvl2tgsvct7dtztc4jwlf4c35jnmy`
-    /// at the only governor UTxO `7c8db1432a07143eaf7755257baf8691a8e24ee8b2f3a139fa1ce222f2821c47#1`.
-    /// Captured 2026-05-05.
+    /// Decode a real on-chain governor datum from CBOR bytes and
+    /// assert the resulting struct matches expected parameters.
+    /// End-to-end test that the type port matches what Plutarch
+    /// actually emits.
     #[test]
-    fn decodes_sulkta_live_governor_datum() {
+    fn decodes_live_governor_datum() {
         use pallas_primitives::PlutusData;
 
         let cbor_hex = "9f9f14186418640101ff019f1a240c84001a240c84001a0a4cb8001a05265c001a0036ee801a001b7740ff1a001b774014ff";
         let bytes = hex::decode(cbor_hex).unwrap();
         let pd: PlutusData = pallas_codec::minicbor::decode(&bytes).unwrap();
-        let gov = GovernorDatum::from_plutus_data(&pd).expect("decode Sulkta governor");
+        let gov = GovernorDatum::from_plutus_data(&pd).expect("decode governor");
 
         assert_eq!(gov.proposal_thresholds.execute, 20);
         assert_eq!(gov.proposal_thresholds.create, 100);

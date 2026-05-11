@@ -39,7 +39,7 @@ pub struct StakeUtxo {
     pub datum: StakeDatum,
     /// Lovelace at this UTxO.
     pub lovelace: u64,
-    /// Gov-token (TRP) quantity at this UTxO. Should equal
+    /// Gov-token quantity at this UTxO. Should equal
     /// `datum.staked_amount` when the validator is correctly enforcing.
     pub gov_token_quantity: u64,
 }

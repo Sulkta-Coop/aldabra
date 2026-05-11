@@ -1,8 +1,7 @@
 //! Dump a sample GovernorDatum as PlutusData CBOR hex.
 //!
-//! Used during preprod DAO bringup (2026-05-07) to construct the
-//! inline datum for the governor bootstrap tx. Edit the values in
-//! `main()` to your DAO's parameters and run:
+//! Useful for constructing the inline datum for a governor bootstrap
+//! tx — edit the values in `main()` to your DAO's parameters and run:
 //!
 //! ```sh
 //! cargo run --example dump_governor -p aldabra-dao --release

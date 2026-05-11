@@ -19,9 +19,10 @@
 //! - The proposal-state-thread minting policy
 //! - The GAT minting policy
 //!
-//! ## Compute-ourselves discovery (Cobb's pick 2026-05-05)
+//! ## Reference-script discovery
 //!
-//! Per the spec, we don't trust MLabs's published registry. Instead:
+//! Rather than trusting an external published registry, refs are
+//! discovered from the chain directly:
 //!
 //! 1. Decode each contract address (governor / stakes / treasury) to
 //!    extract its payment-credential script hash.

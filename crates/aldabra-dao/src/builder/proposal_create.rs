@@ -55,10 +55,11 @@ use crate::error::{DaoError, DaoResult};
 
 /// Per-script ExUnits budget for proposal_create.
 ///
-/// **AUDIT-H2 fix 2026-05-05:** Original values were 14M mem / 10G steps
-/// each — equal to per-tx Conway max. With 3 plutus contracts firing
-/// (governor spend + stake spend + ProposalST mint), the total claim
-/// would exceed the per-tx cap and node rejects pre-phase-2.
+/// With 3 Plutus contracts firing in this tx (governor spend +
+/// stake spend + ProposalST mint), the per-script claim must be
+/// significantly under the per-tx Conway max (14M mem / 10G steps),
+/// otherwise the node rejects the tx pre-phase-2 even before scripts
+/// run.
 ///
 /// The reference tx (`7c8db1432a07...`) used 1208B tx size + 573_553
 /// lovelace fee, suggesting much smaller ExUnits per script. Drop to
@@ -115,21 +116,22 @@ pub struct GovernorUtxoIn {
     /// 56-hex Governor State Thread (GST) policy id. The new governor
     /// output must carry +1 of this token to keep the singleton invariant.
     pub gst_policy_hex: String,
-    /// Asset name (hex) of the GST token. Empty for Sulkta.
+    /// Asset name (hex) of the GST token. Often empty.
     pub gst_asset_name_hex: String,
 }
 
 /// On-chain stake state we need to spend (proposer's existing stake).
 ///
-/// AUDIT-C2 fix 2026-05-05: governor's `CreateProposal` branch hard-asserts
-/// `Stake input should present`. Builder MUST take a stake utxo to spend.
-/// The owner of the stake's datum must equal the tx's signer (proposer_pkh).
+/// The governor's `CreateProposal` branch hard-asserts "Stake input
+/// should present" — the builder MUST take a stake utxo to spend.
+/// The owner of the stake's datum must equal the tx's signer
+/// (proposer_pkh).
 #[derive(Debug, Clone)]
 pub struct StakeUtxoIn {
     pub tx_hash_hex: String,
     pub output_index: u32,
     pub lovelace: u64,
-    /// Current Terrapin/gov-token quantity on the UTxO. Must equal
+    /// Current gov-token quantity on the UTxO. Must equal
     /// `datum.staked_amount` per stake validator invariant.
     pub gov_token_qty: u64,
     /// StakeST asset name (= stake validator script hash) for the +1 token
@@ -169,7 +171,7 @@ impl ReferenceUtxo {
 pub struct ProposalCreateArgs {
     pub cfg: DaoConfig,
     pub governor: GovernorUtxoIn,
-    /// Proposer's existing stake UTxO. AUDIT-C2 — required for the
+    /// Proposer's existing stake UTxO. required for the
     /// governor's CreateProposal branch to find a stake input. The stake's
     /// owner pkh must equal `proposer_pkh`, and `staked_amount + deposit`
     /// must clear `governor.proposal_thresholds.create`.
@@ -194,12 +196,12 @@ pub struct ProposalCreateArgs {
     /// validRange` by construction.
     pub starting_time_slot: u64,
     /// Current chain tip slot. Retained for caller-side fee/sanity
-    /// math; no longer drives the validity range as of 2026-05-07
-    /// (see `starting_time_slot` above).
+    /// math; doesn't drive the validity range — that anchors on
+    /// `starting_time_slot` above.
     pub tip_slot: u64,
     /// Reference UTxO to cite for the governor validator script.
     pub governor_validator_ref: ReferenceUtxo,
-    /// Reference UTxO to cite for the stake validator script. AUDIT-C2.
+    /// Reference UTxO to cite for the stake validator script.
     pub stake_validator_ref: ReferenceUtxo,
     /// Reference UTxO to cite for the ProposalST minting policy script.
     pub proposal_st_policy_ref: ReferenceUtxo,
@@ -242,7 +244,7 @@ pub fn build_unsigned_proposal_create(
 
     // ---- preflight: stake's owner must match proposer; stake meets create-threshold ----
     //
-    // AUDIT-C2 + governor's `CreateProposal` invariants. Catch these
+    // Governor's `CreateProposal` invariants. Catch these
     // client-side rather than waste fees on a phase-2 reject.
     if !matches!(&args.stake_in.datum.owner, Credential::PubKey(h) if *h == args.proposer_pkh) {
         return Err(DaoError::State("stake owner pkh does not match proposer pkh — proposer must own the stake input".to_string()));
@@ -319,11 +321,12 @@ pub fn build_unsigned_proposal_create(
 
     // Proposal: fresh ProposalDatum (Draft, sole cosigner, copied params).
     //
-    // AUDIT-C1 fix 2026-05-05: effects must be a NON-empty map with at least
-    // one neutral (empty inner map) entry, AND its keys must equal the votes
-    // map's keys. Per Agora `Governor/Scripts.hs:437-462` validators
+    // Effects must be a NON-empty map with at least one neutral (empty
+    // inner map) entry, AND its keys must equal the votes map's keys.
+    // Per Agora `Governor/Scripts.hs:437-462`, validators
     // `phasNeutralEffect` (pany # pnull over inner maps) and
-    // `pisEffectsVotesCompatible` (effects keys == votes keys).
+    // `pisEffectsVotesCompatible` (effects keys == votes keys) both
+    // hard-fail without this.
     //
     // For InfoOnly: both ResultTag(0) and ResultTag(1) map to empty inner
     // maps (no effect scripts trigger regardless of vote outcome).
@@ -354,9 +357,8 @@ pub fn build_unsigned_proposal_create(
     // proposal. Order matters — the stake validator's ppermitVote uses
     // `pcons NEW_LOCK old_locks` (head-cons, NOT append). If we append
     // and the input had pre-existing locks, the chain rejects with
-    // CekError on the stake validator. Caught 2026-05-08 trying to
-    // create proposal #1 while the stake still held a Created lock
-    // from proposal #0; cosign + vote builders already prepend.
+    // CekError on the stake validator. Cosign + vote builders already
+    // prepend on the same invariant.
     let mut new_locks = Vec::with_capacity(args.stake_in.datum.locked_by.len() + 1);
     new_locks.push(ProposalLock {
         proposal_id: new_proposal_id,
@@ -378,19 +380,16 @@ pub fn build_unsigned_proposal_create(
 
     // ---- redeemers --------------------------------------------------------
     //
-    // Governor spend: GovernorRedeemer::CreateProposal = Integer 0 (per
-    // EnumIsData encoding fix 2026-05-05).
+    // Governor spend: GovernorRedeemer::CreateProposal = Integer 0
+    // (per EnumIsData encoding — variant index as a bare Integer).
     //
     // Stake spend: redeemer is PermitVote (Constr 2 []). DepositWithdraw
     // requires locked_by to STAY empty — which conflicts with adding a
-    // Created lock for the new proposal. PermitVote is the redeemer that
-    // grants new locks (for create/vote/cosign) on a stake. Caught
-    // 2026-05-07 PM via base64-decoded failing-script header (5178 bytes
-    // = stake validator); the bare CekError under traces-stripped Agora
-    // pointed at the stake's lock-state invariant.
+    // Created lock for the new proposal. PermitVote is the redeemer
+    // that grants new locks (for create/vote/cosign) on a stake.
     //
     // Mint redeemer: per `Agora/Proposal/Scripts.hs:118` the policy is
-    // `\_gst _redeemer ctx -> ...` — redeemer is unused. Constr 0 [] is fine.
+    // `\_gst _redeemer ctx -> ...` — redeemer unused. Constr 0 [] is fine.
 
     let governor_spend_redeemer_cbor = minicbor::to_vec(&crate::agora::plutus_data::int(0)?)
         .map_err(|e| DaoError::Cbor(format!("governor spend redeemer encode: {e}")))?;
@@ -429,7 +428,7 @@ pub fn build_unsigned_proposal_create(
         ))
     })?;
     // Wallet change can be a regular pubkey output — lower min-utxo floor.
-    // AUDIT-M2: previous code required script-floor (2 ADA) for wallet
+    // Previous code required script-floor (2 ADA) for wallet
     // change; that's wrong, use 1 ADA (still conservative for Conway).
     const WALLET_CHANGE_MIN_LOVELACE: u64 = 1_000_000;
     if change_lovelace > 0 && change_lovelace < WALLET_CHANGE_MIN_LOVELACE {
@@ -585,7 +584,7 @@ pub fn build_unsigned_proposal_create(
         Some(PROPOSAL_CREATE_MINT_EX_UNITS),
     );
 
-    // AUDIT-C3 fix: tx validity range + disclosed_signer.
+    // tx validity range + disclosed_signer.
     //
     // pvalidateProposalStartingTime requires a bounded validRange ≤
     // create_proposal_time_range_max_width that includes starting_time.
@@ -603,26 +602,26 @@ pub fn build_unsigned_proposal_create(
         as u64)
         .saturating_sub(1)
         .min(VALIDITY_RANGE_SLOTS);
-    // 2026-05-07: anchor the validity range to caller-supplied
-    // `starting_time_slot` instead of `tip_slot`. Public Koios's tip
-    // endpoint can lag the actual chain by 100+ slots; under a 29s
-    // governor window that lag pushes invalid_after into the past
-    // before the tx ever reaches a node. Caller passes a slightly-future
-    // starting_time_slot (e.g. tip+30); the on-chain
+    // Anchor the validity range to caller-supplied `starting_time_slot`
+    // instead of `tip_slot`. Public Koios's tip endpoint can lag the
+    // actual chain by 100+ slots; under a tight governor window that
+    // lag pushes `invalid_after` into the past before the tx ever
+    // reaches a node. Caller passes a slightly-future
+    // `starting_time_slot` (e.g. tip+30); the on-chain
     // `OutsideValidityIntervalUTxO` check then has a window that
     // straddles when the tx actually lands, while the in-script
     // `pvalidateProposalStartingTime` is satisfied because
     // `starting_time_slot ∈ [valid_from, invalid_after - 1]` by
     // construction.
-    // 2026-05-08: CENTER `starting_time_slot` inside the validity range
-    // (rather than putting it at the lower bound). Tiny test DAOs run on
-    // a 30-second create_proposal_time_range_max_width, and koios's tip
-    // endpoint lag vs. the actual node can swing ±60s. With
-    // valid_from = starting_time, the window only spans [now, now+30].
-    // If chain is even slightly past `now` when the tx lands, the tx
-    // expires. Centering gives [now-15, now+15] of slack — same width,
-    // same validator-bound, but the chain-now-at-block-time can drift
-    // ±15s without missing the window.
+    //
+    // CENTER `starting_time_slot` inside the validity range (not at
+    // the lower bound). For tight test-governor windows (30 s), Koios
+    // tip lag vs. actual chain time can swing ±60 s — with
+    // `valid_from = starting_time` the window only spans [now, now+30],
+    // so any chain drift past `now` expires the tx. Centering gives
+    // [now-15, now+15] of slack — same width, same validator-bound,
+    // but the chain-now-at-block-time can drift ±15s without missing
+    // the window.
     let half_width_slots = max_width_slots / 2;
     let valid_from = args.starting_time_slot.saturating_sub(half_width_slots);
     let invalid_from = valid_from + max_width_slots;
@@ -639,12 +638,11 @@ pub fn build_unsigned_proposal_create(
 
     staging = staging.fee(args.fee_lovelace).network_id(network_id);
 
-    // Wire the V2 cost model so pallas computes script_data_hash. Without
-    // this the chain rejects with PPViewHashesDontMatch — same trap the
-    // plutus_mint path tripped over on 2026-05-07. All Agora validators
-    // we witness here (governor, stake, proposalSt policy) are PlutusV2
-    // on the current preprod linker output, so a single language_view
-    // entry covers all three.
+    // Wire the V2 cost model so pallas computes script_data_hash.
+    // Without it the chain rejects with PPViewHashesDontMatch. All
+    // Agora validators witnessed here (governor, stake, proposalSt
+    // policy) are PlutusV2 in the current linker output, so a single
+    // language_view entry covers all three.
     staging = staging.language_view(
         ScriptKind::PlutusV2,
         aldabra_core::plutus_cost_models::PLUTUS_V2_COST_MODEL_PREPROD.to_vec(),

@@ -23,11 +23,9 @@ use crate::error::{DaoError, DaoResult};
 /// `data ProposalStatus = Draft | VotingReady | Locked | Finished`
 /// via `EnumIsData` → **plain `Integer`** (NOT `Constr i []`).
 ///
-/// **Encoding correction 2026-05-05:** initial Phase 0 spec assumed
-/// `EnumIsData` produces `Constr i []`. Real on-chain proposal #0 has
-/// status field encoded as bare `BigInt(3)` (CBOR `03`). Plutarch's
-/// `EnumIsData` actually emits Integer-as-index in this Agora version.
-/// Correction verified by audit-sulkta-agora-2026-05-05.md.
+/// Plutarch's `EnumIsData` emits the variant as a bare `BigInt`
+/// index in this Agora version. Verified against live on-chain
+/// proposal datums.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalStatus {
     Draft = 0,
@@ -325,26 +323,21 @@ mod tests {
         }
     }
 
-    /// Decode Sulkta's Proposal #0 from on-chain bytes. Real-world
-    /// regression for the type port — same role as the GovernorDatum
-    /// live-decode test, but for a proposal.
-    ///
-    /// Source: Koios `address_info` for proposal validator address
-    /// `addr1w8uydw7xer6wml2pgpv8jphdenxrgwpmdxwaqfj2h5sk45sj8nk40`,
-    /// only UTxO at `0823a9406da1...#0`. Captured 2026-05-05.
+    /// Decode a real on-chain Agora proposal datum (status=Finished,
+    /// single cosigner, no votes cast). Regression test against the
+    /// type port — exercises every field with bytes copied off-chain.
     #[test]
-    fn decodes_sulkta_live_proposal_zero() {
+    fn decodes_live_finished_proposal() {
         use pallas_primitives::PlutusData;
 
         let cbor_hex = "9f00a200a001a1581c92b7725bb0c7c06083af729d38f5589c2f85f16c83fe48860399e96f9f5820046dff6c96199a55715c65b9ae62c3be1b6600038cc3116eeb20886a7d66e83cd87a80ff039fd8799f581cc5e3425f44c1909b6caab4d80d88aebe85f328bd209eeab03ca2bfdaffff9f14186418640101ffa2000001009f1a240c84001a240c84001a0a4cb8001a05265c001a0036ee801a001b7740ff1b0000019c7d5c4d17ff";
         let bytes = hex::decode(cbor_hex).unwrap();
         let pd: PlutusData = pallas_codec::minicbor::decode(&bytes).unwrap();
-        let prop = ProposalDatum::from_plutus_data(&pd).expect("decode Proposal #0");
+        let prop = ProposalDatum::from_plutus_data(&pd).expect("decode proposal");
 
         assert_eq!(prop.proposal_id, 0);
         assert_eq!(prop.status, ProposalStatus::Finished);
         assert_eq!(prop.cosigners.len(), 1);
-        // Cobb's pkh
         assert!(matches!(
             &prop.cosigners[0],
             Credential::PubKey(h) if hex::encode(h) == "c5e3425f44c1909b6caab4d80d88aebe85f328bd209eeab03ca2bfda"
@@ -355,7 +348,7 @@ mod tests {
         assert_eq!(prop.votes.0, vec![(0, 0), (1, 0)]); // zero votes ever cast
         assert_eq!(prop.timing_config.draft_time, 7 * 86_400 * 1000);
         assert_eq!(prop.timing_config.voting_time, 7 * 86_400 * 1000);
-        // Decoded from CBOR `1b 0000019c7d5c4d17` = 1771629726999 ms = 2026-04-21 15:42:06 UTC
+        // CBOR `1b 0000019c7d5c4d17` = 1771629726999 ms
         assert_eq!(prop.starting_time, 1_771_629_726_999);
     }
 
