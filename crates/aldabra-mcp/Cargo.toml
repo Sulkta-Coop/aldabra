@@ -44,6 +44,5 @@ rpassword = { workspace = true }
 zeroize = { workspace = true }
 
 [dev-dependencies]
-# CRIT-1/CRIT-2 audit fix tests (2026-05-12): need a real tx CBOR
-# fixture + temp-dir sandbox root.
+# Sandbox + cap-check tests need a temp-dir + tx CBOR fixture.
 tempfile = "3"

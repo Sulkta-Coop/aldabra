@@ -10,11 +10,9 @@
 //! - a collateral input (≥ 5 ADA) from the wallet's normal UTXOs;
 //!   consumed if the script fails on-chain.
 //!
-//! ## Phase 4.1–4.3 scope
-//!
-//! Single Plutus input, single output, single collateral. Reference
-//! inputs (4.2 expansion) and live ExUnits estimation (4.4) are
-//! follow-ups. ExUnits today come from the caller.
+//! Current scope: single Plutus input, single output, single collateral.
+//! Reference inputs and live ExUnits estimation are follow-ups; ExUnits
+//! today come from the caller.
 
 use bech32::FromBase32;
 use pallas_crypto::hash::Hash;
@@ -137,8 +135,8 @@ pub fn build_signed_plutus_spend(
     let payout_addr = parse_address(payout_address_bech32)?;
     let network_id = network_id_for(network);
 
-    // PLUTUS-2 audit fix: collateral MUST be ADA-only (chain rejects
-    // collateral inputs that carry native assets).
+    // Collateral must be ADA-only — the chain rejects collateral
+    // inputs that carry native assets.
     let mut ada_only: Vec<InputUtxo> = available_utxos
         .iter()
         .filter(|u| u.assets.is_empty())
@@ -146,13 +144,12 @@ pub fn build_signed_plutus_spend(
         .collect();
     ada_only.sort_by_key(|u| std::cmp::Reverse(u.lovelace));
 
-    // AUDIT4-2 fix: pick the SMALLEST ADA-only UTXO that still
-    // qualifies for collateral (≥ 5 ADA), so the LARGEST stays
-    // available for funding the spend. The inverse approach (give
-    // collateral the biggest utxo) breaks the common case where a
-    // wallet has one large change utxo + a small self-send leftover,
-    // since funding ends up with the scrap and can't cover payout +
-    // fee + min_utxo.
+    // Pick the SMALLEST ADA-only UTXO that still qualifies for
+    // collateral (≥ 5 ADA), so the LARGEST stays available for
+    // funding the spend. Giving collateral the biggest utxo breaks
+    // the common case where a wallet has one large change utxo + a
+    // small self-send leftover — funding ends up with the scrap and
+    // can't cover payout + fee + min_utxo.
     //
     // Collateral is NEVER consumed on the happy path — it's only
     // seized if the script fails — so its size beyond the 5-ADA
@@ -170,9 +167,9 @@ pub fn build_signed_plutus_spend(
         })?
         .clone();
 
-    // PLUTUS-1 audit fix: collateral is NOT consumed on the happy
-    // path — it's only seized if the script fails. So we need a
-    // SEPARATE regular input to fund payout + fee + change.
+    // Collateral is NOT consumed on the happy path — it's only
+    // seized if the script fails — so we need a SEPARATE regular
+    // input to fund payout + fee + change.
     //
     // Pick the LARGEST ADA-only UTXO that's not the collateral —
     // funding has to cover payout + script-execution fee + change
@@ -195,8 +192,8 @@ pub fn build_signed_plutus_spend(
     // Collateral is held off-line and only consumed on script failure.
     let total_in = locked.lovelace.saturating_add(funding.lovelace);
 
-    // PLUTUS-3 audit fix: Plutus tx fee = size_fee + ExUnits_fee.
-    // ExUnits dominates for typical scripts (~1.5 ADA at default budget).
+    // Plutus tx fee = size_fee + ExUnits_fee. ExUnits dominates for
+    // typical scripts (~1.5 ADA at default budget).
     let ex_fee = params.ex_units_fee(ex_units.mem, ex_units.steps);
     let fee_pass1 = 1_000_000u64.saturating_add(ex_fee);
     let need = payout_lovelace
@@ -225,8 +222,8 @@ pub fn build_signed_plutus_spend(
     let build_with_fee =
         |fee: u64, change_lovelace: u64| -> Result<StagingTransaction, WalletError> {
             let mut staging = StagingTransaction::new();
-            // PLUTUS-1: locked + funding as regular inputs (both consumed
-            // on happy path); collateral as collateral_input only.
+            // Locked + funding go in as regular inputs (both consumed
+            // on the happy path); collateral as collateral_input only.
             staging = staging.input(locked_input.clone());
             staging = staging.input(funding_input.clone());
             staging = staging.collateral_input(collateral_input.clone());
@@ -246,11 +243,11 @@ pub fn build_signed_plutus_spend(
             if let Some(d) = witness_datum_cbor {
                 staging = staging.datum(d.to_vec());
             }
-            // PLUTUS-4 audit fix: pallas-txbuilder only computes
-            // script_data_hash if language_view is set. Without it, the
-            // body's hash is None and the chain rejects with
-            // PPViewHashesDontMatch. PlutusV3 path requires a V3 cost
-            // model — caller-supplied via ProtocolParams.
+            // pallas-txbuilder only computes script_data_hash when
+            // language_view is set; without it the body hash is None
+            // and the chain rejects with PPViewHashesDontMatch. The
+            // PlutusV3 path needs a V3 cost model — caller-supplied
+            // via ProtocolParams.
             if let Some(cost_model) = params.plutus_v3_cost_model.as_deref() {
                 if matches!(script_version, PlutusVersion::V3) {
                     staging =
@@ -379,7 +376,7 @@ mod tests {
 
     #[test]
     fn ex_units_fee_matches_known_values() {
-        // PLUTUS-3 audit fix: fee for default budget should be ~1.5 ADA.
+        // Fee for the default budget should be ~1.5 ADA.
         let p = ProtocolParams::default();
         let fee = p.ex_units_fee(DEFAULT_EX_UNITS.mem, DEFAULT_EX_UNITS.steps);
         // 14M mem * 0.0577 + 10B steps * 7.21e-5
@@ -403,9 +400,8 @@ mod tests {
             lovelace: 50_000_000,
         };
         // Only ONE wallet UTXO — collateral pick consumes it; no
-        // separate funding UTXO available. PLUTUS-1 fix should
-        // reject with a clear error rather than building a tx that
-        // chain rejects.
+        // separate funding UTXO available. Should reject with a clear
+        // error rather than build a tx the chain rejects.
         let utxos = vec![InputUtxo {
             tx_hash_hex: "cafebabe".repeat(8),
             output_index: 0,
@@ -492,8 +488,8 @@ mod tests {
             output_index: 0,
             lovelace: 50_000_000,
         };
-        // PLUTUS-1+2 audit fix: spend path needs TWO ADA-only wallet
-        // UTXOs — one for collateral, one for funding.
+        // The spend path needs TWO ADA-only wallet UTXOs — one for
+        // collateral, one for funding.
         let utxos = vec![
             InputUtxo {
                 tx_hash_hex: "cafebabe".repeat(8),
@@ -541,11 +537,11 @@ mod tests {
         assert!(witness.redeemer.is_some(), "redeemer witness present");
     }
 
-    /// AUDIT4-2 regression. A wallet with one tiny qualifying UTXO
-    /// alongside one huge UTXO must pick the tiny one for collateral
-    /// and the huge one for funding (not the inverse). The inverse
-    /// fails in the common wallet shape where funding then can't
-    /// cover payout + script-exec fee + change min_utxo.
+    /// A wallet with one tiny qualifying UTXO alongside one huge UTXO
+    /// must pick the tiny one for collateral and the huge one for
+    /// funding (not the inverse). The inverse fails in the common
+    /// wallet shape where funding then can't cover payout + script-
+    /// exec fee + change min_utxo.
     #[test]
     fn picks_smallest_qualifying_collateral_largest_funding() {
         let payment = payment_from_canonical();

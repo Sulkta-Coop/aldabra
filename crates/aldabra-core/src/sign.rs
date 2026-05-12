@@ -44,8 +44,7 @@ pub fn add_witness(payment_key: &PaymentKey, cbor_bytes: &[u8]) -> Result<Vec<u8
     // encoder).
     let body_hash = tx.transaction_body.compute_hash();
 
-    // M-1 audit fix: stack copy gets zeroized after from_bytes
-    // consumes it.
+    // Zeroize the stack copy after from_bytes consumes it.
     let mut extended_bytes: [u8; 64] = payment_key.xprv().extended_secret_key();
     let secret = SecretKeyExtended::from_bytes(extended_bytes)
         .map_err(|e| WalletError::Derivation(format!("invalid extended secret: {e}")));

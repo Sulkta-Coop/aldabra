@@ -127,10 +127,9 @@ impl ProtocolParams {
             .saturating_add(self.min_fee_b)
     }
 
-    /// ExUnits execution cost in lovelace, ceiling-rounded per the
-    /// Conway protocol rules. Add this to `min_fee_for_size(...)` for
-    /// the total fee on a Plutus transaction.
-    /// (PLUTUS-3 audit fix.)
+    /// ExUnits execution cost in lovelace, ceiling-rounded per Conway
+    /// protocol rules. Add this to `min_fee_for_size(...)` for the
+    /// total fee on a Plutus transaction.
     pub fn ex_units_fee(&self, mem: u64, steps: u64) -> u64 {
         // ceil(mem * num / den)
         let mem_cost = mem
@@ -341,10 +340,10 @@ fn hex_decode_32(s: &str) -> Result<[u8; 32], WalletError> {
 /// `BuiltTransaction::sign` can consume it. The XPrv's first 64
 /// bytes are the extended secret; we reuse them directly.
 ///
-/// **M-1 audit fix**: defensive zeroize of the stack-resident
-/// extended-secret bytes after `from_bytes` consumes them. The
-/// SecretKeyExtended itself zeroizes on drop (pallas-crypto handles
-/// that); this just covers the local stack copy that lingers between
+/// Defensive zeroize of the stack-resident extended-secret bytes
+/// after `from_bytes` consumes them. The SecretKeyExtended itself
+/// zeroizes on drop (pallas-crypto handles that); this just covers
+/// the local stack copy that lingers between
 /// `extended_secret_key()` returning and `from_bytes` taking it by
 /// value.
 fn payment_key_to_private(payment: &PaymentKey) -> Result<PrivateKey, WalletError> {
@@ -502,10 +501,10 @@ fn build_unsigned_bytes(staging: StagingTransaction) -> Result<Vec<u8>, WalletEr
 /// `&[]` for `assets_to_send` to keep it ADA-only.
 ///
 /// `to_inline_datum_cbor`, when `Some`, attaches the bytes as an
-/// inline datum on the recipient output. Used to lock funds at a
-/// script address with a datum the validator can read (AUDIT4-3
-/// fix). Change output never gets a datum — it goes back to the
-/// wallet which has no validator to satisfy.
+/// inline datum on the recipient output — needed to lock funds at a
+/// script address with a datum the validator can read. The change
+/// output never gets a datum (it goes back to the wallet, no
+/// validator to satisfy).
 ///
 /// `to_reference_script`, when `Some`, attaches the script bytes as
 /// a reference-script on the recipient output (Babbage/Conway era
@@ -622,8 +621,8 @@ fn prepare_payment(
     // worth of lovelace into change in that case.
     let change_must_exist = !change_assets.is_empty();
 
-    // L-1 audit fix: checked_add for the inner sum so the outer
-    // checked_sub is fully defensive against u64 overflow.
+    // checked_add on the inner sum so the outer checked_sub is fully
+    // defensive against u64 overflow.
     let outflow = lovelace
         .checked_add(real_fee)
         .ok_or_else(|| WalletError::Derivation("lovelace + fee overflow".into()))?;
@@ -671,9 +670,8 @@ fn prepare_payment(
 
     // Re-shape the asset maps back into Vec<AssetSpec> for the
     // summary — easier for callers to display than a BTreeMap.
-    // L-4 audit fix: replaced .expect() with proper error
-    // propagation. Logic-bug paths (we built the key) become
-    // typed errors instead of process-level panics.
+    // Logic-bug paths (we built the key) propagate as typed errors
+    // rather than panicking the process.
     let send_assets_vec: Vec<AssetSpec> = target_assets
         .iter()
         .map(|(k, v)| {
@@ -767,8 +765,8 @@ pub fn build_signed_payment(
 ///
 /// `to_inline_datum_cbor`, when `Some`, attaches the bytes as an
 /// inline datum on the recipient output — needed to lock funds at
-/// a script address with a datum the validator can read (AUDIT4-3
-/// fix). `None` for normal sends to wallet addresses.
+/// a script address with a datum the validator can read. `None`
+/// for normal sends to wallet addresses.
 #[allow(clippy::too_many_arguments)]
 pub fn build_signed_payment_with_assets(
     payment_key: &PaymentKey,

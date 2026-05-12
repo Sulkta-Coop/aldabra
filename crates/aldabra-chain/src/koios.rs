@@ -527,10 +527,9 @@ mod tests {
         );
     }
 
-    // (the deserializes_tx_info_response / deserializes_empty_tx_info_response
-    // tests were dropped along with KoiosTxInfo when AUDIT4-1 swapped tx_status
-    // from /tx_info to /tx_status. Coverage is now in
-    // parses_koios_tx_status_shapes below.)
+    // tx_info-shape tests were dropped when tx_status moved from
+    // /tx_info to /tx_status. Coverage is in parses_koios_tx_status_shapes
+    // below.
 
     #[test]
     fn tx_status_serializes_with_tag() {

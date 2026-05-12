@@ -1,10 +1,10 @@
 //! Decode + summarize a Conway-era tx CBOR for human review.
 //!
-//! Used by `wallet.tx_summary` (Phase 4 / audit HIGH-2 fix). Before
-//! a caller hands a pre-built CBOR to `wallet.sign_partial` or
-//! `wallet.submit_signed_tx`, they should pull a summary through here
-//! and review what the tx actually does — what's being spent, where
-//! funds are going, what's being minted, what certs are present.
+//! Backs `wallet.tx_summary`. Before handing a pre-built CBOR to
+//! `wallet.sign_partial` or `wallet.submit_signed_tx`, callers should
+//! summarize through here and read what the tx actually does —
+//! what's being spent, where funds are going, what's being minted,
+//! what certs are present.
 //!
 //! No I/O. Pure decode → typed summary. Caller serializes to JSON.
 

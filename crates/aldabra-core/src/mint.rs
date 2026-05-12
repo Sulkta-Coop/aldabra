@@ -9,7 +9,7 @@
 //!   asset under that policy and sends them to a destination
 //!   address.
 //!
-//! ## Phase 3 scope today
+//! Current scope:
 //!
 //! - **Single-sig** + **single-sig with `invalid_after`** policy
 //!   shapes — the bread-and-butter wallet-controlled mint.

@@ -31,10 +31,9 @@ use anyhow::{anyhow, Context, Result};
 use zeroize::Zeroizing;
 
 /// Atomically create a file with `0o600` permissions and write the
-/// payload. Replaces the older `fs::write` + `chmod` two-step which
-/// had a TOCTOU window where the file existed with default umask
-/// perms (often `0o644`) before the chmod tightened it.
-/// (M-2 audit fix.)
+/// payload. Avoids the `fs::write` + `chmod` TOCTOU window where the
+/// file briefly exists at default umask (often `0o644`) before the
+/// chmod tightens it.
 #[cfg(unix)]
 fn write_owner_only(path: &Path, payload: &[u8]) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -55,9 +54,8 @@ fn write_owner_only(path: &Path, payload: &[u8]) -> Result<()> {
 }
 
 /// Read `ALDABRA_PASSPHRASE` env into a `Zeroizing<String>` so the
-/// in-process copy gets wiped when dropped. The env block itself
-/// isn't zeroizable — that's a documented headless tradeoff. (M-3
-/// audit fix.)
+/// in-process copy gets wiped on drop. The env block itself isn't
+/// zeroizable — documented headless tradeoff.
 fn passphrase_from_env() -> Option<Zeroizing<String>> {
     std::env::var("ALDABRA_PASSPHRASE").ok().map(Zeroizing::new)
 }

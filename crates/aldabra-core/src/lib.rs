@@ -180,7 +180,6 @@ impl Mnemonic {
         // `xprv_bytes` was moved into normalize_bytes_force3rd, but
         // the stack slot can still hold a copy depending on calling
         // conventions / inlining. Defensive zeroize.
-        // (M-1 audit fix.)
         xprv_bytes.zeroize();
         Ok(RootKey { xprv })
     }
