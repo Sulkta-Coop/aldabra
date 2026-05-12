@@ -42,3 +42,8 @@ age = { workspace = true }
 toml = { workspace = true }
 rpassword = { workspace = true }
 zeroize = { workspace = true }
+
+[dev-dependencies]
+# CRIT-1/CRIT-2 audit fix tests (2026-05-12): need a real tx CBOR
+# fixture + temp-dir sandbox root.
+tempfile = "3"

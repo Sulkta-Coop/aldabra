@@ -56,8 +56,40 @@ async fn run() -> Result<()> {
         account = cfg.account,
         index = cfg.index,
         data_dir = %cfg.data_dir.display(),
+        safe_reads_root = %cfg.safe_reads_root.display(),
         "aldabra starting"
     );
+
+    // CRIT-2 audit fix (2026-05-12): make sure the sandbox root exists
+    // and is daemon-only readable. Tools use canonicalize() against
+    // this dir to validate `*_path` args, which requires the dir to
+    // be a real directory on disk. Idempotent: create_dir_all is a
+    // no-op when the dir already exists.
+    //
+    // Adversarial-review fix (2026-05-12): chmod is `?`'d not swallowed.
+    // If the filesystem refuses chmod (noexec, selinux, broken mount),
+    // we'd otherwise silently fall back to the umask default (commonly
+    // 0o755) — making the security comment "daemon-only readable" a
+    // lie. Fail loudly instead so the operator sees + investigates.
+    if !cfg.safe_reads_root.exists() {
+        std::fs::create_dir_all(&cfg.safe_reads_root).map_err(|e| {
+            anyhow::anyhow!(
+                "create safe_reads_root {}: {e}",
+                cfg.safe_reads_root.display()
+            )
+        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&cfg.safe_reads_root, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| {
+                    anyhow::anyhow!(
+                        "chmod 0o700 safe_reads_root {}: {e}",
+                        cfg.safe_reads_root.display()
+                    )
+                })?;
+        }
+    }
 
     // CLI mode flags — all out-of-band, before the MCP transport
     // takes over stdio.
@@ -132,6 +164,7 @@ async fn run() -> Result<()> {
         stake_key,
         cfg.max_send_lovelace,
         cfg.data_dir.clone(),
+        cfg.safe_reads_root.clone(),
     );
     let server = service
         .serve(stdio())

@@ -37,6 +37,14 @@ pub struct Config {
     /// faucet-replaceable). Override via TOML or
     /// `ALDABRA_MAX_SEND_LOVELACE`.
     pub max_send_lovelace: u64,
+    /// Sandbox root for filesystem reads via `*_path` tool args
+    /// (`reference_script_path`, `policy_cbor_path`). Tools must
+    /// canonicalize both this root and the user-supplied path, then
+    /// refuse any path whose canonical form does not live under this
+    /// root. Default `$ALDABRA_DATA/scripts/`. Override via TOML or
+    /// `ALDABRA_SAFE_READS_ROOT`. Created with 0o700 at startup if
+    /// missing — the daemon user is the only intended writer.
+    pub safe_reads_root: PathBuf,
 }
 
 /// Network-aware default for `max_send_lovelace`. See the docstring on
@@ -60,6 +68,8 @@ struct FileConfig {
     index: Option<u32>,
     #[serde(default)]
     max_send_lovelace: Option<u64>,
+    #[serde(default)]
+    safe_reads_root: Option<String>,
 }
 
 fn parse_network(s: &str) -> Result<Network, ConfigError> {
@@ -178,6 +188,12 @@ impl Config {
                 .unwrap_or_else(|| default_max_send_for(network)),
         };
 
+        let safe_reads_root: PathBuf = std::env::var("ALDABRA_SAFE_READS_ROOT")
+            .ok()
+            .map(PathBuf::from)
+            .or_else(|| file_cfg.safe_reads_root.as_ref().map(PathBuf::from))
+            .unwrap_or_else(|| data_dir.join("scripts"));
+
         Ok(Self {
             network,
             koios_base,
@@ -186,6 +202,7 @@ impl Config {
             index,
             data_dir,
             max_send_lovelace,
+            safe_reads_root,
         })
     }
 }
